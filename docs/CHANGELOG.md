@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3 - 2026-12-01
+
+- Improve cloud sync for large snapshots with compressed responses and a longer transfer timeout.
+- Retain recent Claude quota during temporary outages while discarding expired windows.
+- Use the Codex palette in Settings regardless of the active provider.
+
 ## 1.0.2 - 2026-11-28
 
 - Show daily Codex usage by member in the combined AI view.

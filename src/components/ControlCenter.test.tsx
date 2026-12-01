@@ -52,7 +52,7 @@ it("puts Usage first in the control center navigation", () => {
   expect(screen.getByRole("button", { name: "用量" })).toHaveAttribute("aria-pressed", "true");
 });
 
-it("shows Codex pacing from Claude mode and keeps the selected usage provider", () => {
+it("uses the Codex palette for pacing and settings while retaining the selected usage provider", () => {
   const preferences = { ...DEFAULT_WIDGET_PREFERENCES, cockpitMode: "claude" as const, claudeEnabled: true };
   const props = { language: "en" as const, onClose: vi.fn(), onRefresh: vi.fn(), onPreferences: vi.fn(), autostartEnabled: false, onAutostart: vi.fn() };
   const { rerender } = render(<ControlCenter {...props} preferences={preferences} />);
@@ -71,7 +71,7 @@ it("shows Codex pacing from Claude mode and keeps the selected usage provider", 
   fireEvent.click(screen.getByRole("button", { name: "Refresh quota" }));
   expect(props.onRefresh).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-  expect(dialog).toHaveAttribute("data-cockpit-mode", "claude");
+  expect(dialog).toHaveAttribute("data-cockpit-mode", "codex");
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   expect(dialog).toHaveAttribute("data-cockpit-mode", "ai");
   expect(props.onPreferences).not.toHaveBeenCalled();

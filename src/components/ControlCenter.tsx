@@ -142,7 +142,7 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
   const initialUsageMode = usageSources.find(source => source === cockpitMode) ?? usageSources[0] ?? "codex";
   const [selectedUsageSource, setSelectedUsageSource] = useState(initialUsageMode);
   const usageSource = usageSources.includes(selectedUsageSource) ? selectedUsageSource : initialUsageMode;
-  const colorMode = page === "settings" ? cockpitMode : page === "quota" ? "codex" : usageSource;
+  const colorMode = page === "usage" ? usageSource : "codex";
   const combinedUsage = page === "usage" && usageSource === "ai";
   const sharedProviderUsage = useSharedProviderUsage(page === "usage" && (providerFlags.claude || providerFlags.gemini));
   const claudeUsage = useLocalProviderUsage(combinedUsage && providerFlags.claude, 400);

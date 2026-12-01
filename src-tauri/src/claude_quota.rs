@@ -20,6 +20,7 @@ const OAUTH_BETA: &str = "oauth-2025-04-20";
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const MIN_REFRESH: Duration = Duration::from_secs(55);
 const MIN_MANUAL_REFRESH: Duration = Duration::from_secs(10);
+const RATE_LIMIT_FALLBACK: Duration = Duration::from_secs(5 * 60);
 const FAILURE_BACKOFF: Duration = Duration::from_secs(15 * 60);
 const RENEWAL_TIMEOUT: Duration = Duration::from_secs(45);
 const REFRESH_MESSAGE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -65,6 +66,28 @@ impl ClaudeQuota {
             message: Some(message),
             extra_usage_enabled: false,
         }
+    }
+    pub(crate) fn with_recent_snapshot(
+        mut self,
+        snapshot: crate::claude_quota_sync::Snapshot,
+        now: DateTime<Utc>,
+    ) -> Self {
+        if self.status != "unavailable" || snapshot.observed_at < now - chrono::Duration::hours(1) {
+            return self;
+        }
+        let keep_window = |window: &ClaudeQuotaWindow| match window.resets_at.as_deref() {
+            Some(reset) => DateTime::parse_from_rfc3339(reset).is_ok_and(|reset| reset > now),
+            None => snapshot.observed_at >= now - chrono::Duration::minutes(15),
+        };
+        let five_hour = snapshot.five_hour.filter(keep_window);
+        let seven_day = snapshot.seven_day.filter(keep_window);
+        if five_hour.is_some() || seven_day.is_some() {
+            self.status = "stale";
+            self.observed_at = Some(snapshot.observed_at.to_rfc3339());
+            self.five_hour = five_hour;
+            self.seven_day = seven_day;
+        }
+        self
     }
 }
 
@@ -673,7 +696,7 @@ async fn read_subscription_quota(
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.parse::<u64>().ok())
-                .map_or(MIN_REFRESH, |seconds| {
+                .map_or(RATE_LIMIT_FALLBACK, |seconds| {
                     Duration::from_secs(seconds).max(MIN_REFRESH)
                 });
             state.backoff_until = Instant::now().checked_add(retry_after);
@@ -863,6 +886,40 @@ mod tests {
         assert!(!state.begin_quota_refresh(&active, now, true));
         state.finish_attempt(Ok(active));
         assert!(state.begin_quota_refresh(&idle, now, true));
+    }
+
+    #[test]
+    fn falls_back_to_the_recent_local_snapshot_only_during_an_outage() {
+        let now = Utc::now();
+        let window = |reset: DateTime<Utc>| ClaudeQuotaWindow {
+            used_percent: 45.0,
+            resets_at: Some(reset.to_rfc3339()),
+        };
+        let snapshot = crate::claude_quota_sync::Snapshot {
+            observed_at: now - chrono::Duration::minutes(20),
+            five_hour: Some(window(now)),
+            seven_day: Some(window(now + chrono::Duration::days(1))),
+        };
+        let unavailable = ClaudeQuota::failure("unavailable", "rate limited");
+        let stale = unavailable
+            .clone()
+            .with_recent_snapshot(snapshot.clone(), now);
+        assert_eq!(stale.status, "stale");
+        assert!(stale.five_hour.is_none());
+        assert_eq!(stale.seven_day, snapshot.seven_day);
+        assert_eq!(stale.observed_at, Some(snapshot.observed_at.to_rfc3339()));
+        assert_eq!(
+            unavailable
+                .with_recent_snapshot(snapshot.clone(), now + chrono::Duration::hours(1))
+                .status,
+            "unavailable"
+        );
+        assert_eq!(
+            ClaudeQuota::failure("signed_out", "expired")
+                .with_recent_snapshot(snapshot, now)
+                .status,
+            "signed_out"
+        );
     }
 
     #[test]

@@ -58,6 +58,15 @@ describe("Claude quota view", () => {
     expect(elapsed.weeklyRemaining).toBe(42.8);
   });
 
+  it("drops stale weekly figures after their reset", () => {
+    const view = buildClaudeCockpitView(quota({
+      status: "stale", sevenDay: { usedPercent: 42, resetsAt: now.toISOString() },
+    }), now);
+    expect(view.weeklyRemaining).toBeNull();
+    expect(view.weeklyResetsAt).toBeNull();
+    expect(view.fiveHourUsed).toBe(38);
+  });
+
   it("uses synced quota only as a fallback and drops synced figures after their reset", () => {
     const shared = { deviceId: "mac", deviceName: "Mac", quota: {
       observedAt: now.toISOString(),

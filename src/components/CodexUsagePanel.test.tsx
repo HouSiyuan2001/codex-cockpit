@@ -12,6 +12,7 @@ import type { SharedProviderUsage } from "../lib/claudeUsageRows";
 vi.mock("../lib/tokeiBridge", () => ({ getProjectUsage: vi.fn(), getTokeiUsage: vi.fn(), saveTokeiGroups: vi.fn() }));
 
 beforeEach(() => {
+  vi.setSystemTime(new Date("2026-11-15T20:00:00Z"));
   vi.mocked(getTokeiUsage).mockReset().mockResolvedValue(createUsagePreview());
   vi.mocked(saveTokeiGroups).mockReset().mockImplementation(async (settings) => settings);
   const preview = createUsagePreview();
@@ -30,7 +31,10 @@ beforeEach(() => {
     ],
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("quiet Codex usage view", () => {
   it.each([true, false])("explains aggregate-only peers without reporting zero tasks, zh=%s", async zh => {
@@ -61,8 +65,7 @@ describe("quiet Codex usage view", () => {
     const source = await getProjectUsage();
     data.groups[0].deviceIds.push("Peer Mac");
     const task = source.tasks![0], day = Object.values(task.daily)[0];
-    const past = new Date(); past.setDate(past.getDate() - 2);
-    const date = `${past.getFullYear()}-${String(past.getMonth() + 1).padStart(2, "0")}-${String(past.getDate()).padStart(2, "0")}`;
+    const date = localDateKey(new Date(Date.now() - 2 * 86_400_000));
     vi.mocked(getTokeiUsage).mockResolvedValue(data);
     vi.mocked(getProjectUsage).mockResolvedValue({ ...source, peerTasks: [{ deviceId: "Peer Mac", updatedAt: source.updatedAt, partial: false, taskDetailsStatus: "available", tasks: [{ ...task, name: "Historical peer task", daily: { [date]: day } }] }] });
     render(<CodexUsagePanel zh />);
@@ -359,8 +362,7 @@ describe("quiet Codex usage view", () => {
 
   it("filters task totals by a calendar date and returns to rolling periods", async () => {
     const source = await getProjectUsage();
-    const previous = new Date(); previous.setDate(previous.getDate() - 1);
-    const date = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, "0")}-${String(previous.getDate()).padStart(2, "0")}`;
+    const date = localDateKey(new Date(Date.now() - 86_400_000));
     source.tasks!.push({ id: "older", name: "Yesterday calendar task", relation: "root", daily: { [date]: Object.values(source.tasks![0].daily)[0] } });
     vi.mocked(getProjectUsage).mockResolvedValue(source);
     render(<CodexUsagePanel zh />);
@@ -476,8 +478,7 @@ describe("quiet Codex usage view", () => {
   it("filters the same snapshot without fetching again when the date range changes", async () => {
     const source = await getProjectUsage();
     vi.mocked(getProjectUsage).mockClear();
-    const previous = new Date(); previous.setDate(previous.getDate() - 1);
-    const date = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, "0")}-${String(previous.getDate()).padStart(2, "0")}`;
+    const date = localDateKey(new Date(Date.now() - 86_400_000));
     source.tasks!.push({ id: "older", name: "Yesterday only", relation: "root", daily: { [date]: Object.values(source.tasks![0].daily)[0] } });
     vi.mocked(getProjectUsage).mockResolvedValue(source);
     render(<CodexUsagePanel zh />);

@@ -950,6 +950,11 @@ async fn get_claude_quota(
     let quota = claude_quota::fetch(&state.client, manual.unwrap_or(false), refresh_message).await;
     if let Ok(data) = app_config_dir(&app) {
         let _ = claude_quota_sync::remember(&data, &quota);
+        if quota.status == "unavailable" {
+            if let Some(snapshot) = claude_quota_sync::latest(&data) {
+                return Ok(quota.with_recent_snapshot(snapshot, chrono::Utc::now()));
+            }
+        }
     }
     Ok(quota)
 }

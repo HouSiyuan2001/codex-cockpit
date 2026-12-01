@@ -284,8 +284,11 @@ async fn request_with_bootstrap(
     bootstrap: Option<&str>,
 ) -> Result<Value, String> {
     let endpoint = normalize_endpoint(endpoint)?;
+    let snapshot_transfer = matches!(route.split('?').next(), Some("/v1/snapshots" | "/v1/sync"));
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(12))
+        // A shared space can return all devices' snapshots in one response.
+        .timeout(Duration::from_secs(if snapshot_transfer { 90 } else { 30 }))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "cloud_network_error")?;
@@ -300,7 +303,10 @@ async fn request_with_bootstrap(
     if let Some(secret) = bootstrap {
         request = request.header("x-bootstrap-secret", secret);
     }
-    let mut response = request.send().await.map_err(|_| "cloud_network_error")?;
+    let mut response = request
+        .send()
+        .await
+        .map_err(|error| transport_error(route, "request", &error))?;
     let status = response.status();
     if !status.is_success() {
         return Err(match status.as_u16() {
@@ -317,7 +323,11 @@ async fn request_with_bootstrap(
         .into());
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "cloud_network_error")? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| transport_error(route, "response", &error))?
+    {
         if bytes.len() + chunk.len() > 40 * 1024 * 1024 {
             return Err("cloud_response_too_large".into());
         }
@@ -328,6 +338,27 @@ async fn request_with_bootstrap(
         return Err("cloud_response_invalid".into());
     }
     Ok(value)
+}
+
+/// Keep diagnostic codes free of request URLs, payloads and credentials.
+fn transport_error(route: &str, stage: &str, error: &reqwest::Error) -> String {
+    let operation = match route.split('?').next() {
+        Some("/v1/snapshots") => "snapshots",
+        Some("/v1/sync") => "upload",
+        Some("/v2/settings") => "settings",
+        Some("/v1/me") => "members",
+        _ => "other",
+    };
+    let reason = if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect"
+    } else if error.is_decode() {
+        "decode"
+    } else {
+        "interrupted"
+    };
+    format!("cloud_network_error:{operation}:{stage}:{reason}")
 }
 
 fn verify_device(data: &Path, device: &str) -> Result<(), String> {

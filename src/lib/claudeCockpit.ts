@@ -34,8 +34,8 @@ export function buildClaudeCockpitView(quota: ClaudeQuota | null, now = new Date
   const fiveHour = quotaReadable ? quota?.fiveHour : fallback?.fiveHour;
   const fiveHourAwaitingRefresh = Date.parse(fiveHour?.resetsAt ?? "") <= now.getTime();
   const fiveHourUsedPercent = fiveHourAwaitingRefresh ? undefined : fiveHour?.usedPercent;
-  const sharedWeek = fallback?.sevenDay;
-  const weekly = quotaReadable ? quota?.sevenDay : Date.parse(sharedWeek?.resetsAt ?? "") <= now.getTime() ? null : sharedWeek;
+  const week = quotaReadable ? quota?.sevenDay : fallback?.sevenDay;
+  const weekly = quota?.status !== "ok" && Date.parse(week?.resetsAt ?? "") <= now.getTime() ? null : week;
   return {
     quotaStatus: quota?.status ?? "loading",
     quotaMessage: quota?.message ?? null,
