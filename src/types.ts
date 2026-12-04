@@ -260,6 +260,7 @@ export interface WidgetPreferences {
   fontScale: number;
   backgroundBlur: boolean;
   capsuleLiquidGlass: boolean;
+  petsEnabled: boolean;
   personRingColors?: Record<string, string>;
   riskFirst: boolean;
   showHistorySparklines: boolean;

@@ -1,8 +1,14 @@
 import { chinaTime } from "../test/chinaTime";
 import { describe, expect, it } from "vitest";
-import { aggregateGlobalUsage, aggregateGroupUsage, canonicalModelId, createUsagePreview, formatTokens, periodStart, validateGroupSettings, withLiveLocalUsage, type ProjectUsageSnapshot } from "./tokeiUsage";
+import { aggregateGlobalUsage, aggregateGroupUsage, canonicalModelId, createUsagePreview, formatCost, formatTokens, periodStart, validateGroupSettings, withLiveLocalUsage, type ProjectUsageSnapshot } from "./tokeiUsage";
 
 const now = chinaTime(2026, 8, 10, 12);
+
+it("distinguishes tiny positive costs from zero and missing costs", () => {
+  expect(formatCost(0.0015, true)).toBe("<$0.01");
+  expect(formatCost(0, true)).toBe("$0.00");
+  expect(formatCost(null, true)).toBe("暂无估算");
+});
 
 describe("personal Codex usage", () => {
   it("inserts the native local ledger only once and preserves it during a partial rescan", () => {

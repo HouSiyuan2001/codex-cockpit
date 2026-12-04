@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchClaudeUsage, fetchGeminiUsage, isTauri } from "../lib/bridge";
-import { formatTokens, metricValue, type ModelUsage, type UsageMetric, type TokeiUsage } from "../lib/tokeiUsage";
+import { formatCost, formatTokens, metricValue, type ModelUsage, type UsageMetric, type TokeiUsage } from "../lib/tokeiUsage";
 import { aggregateClaudeRows, claudeTaskAsCodexTask, claudeUsageDevice, combineProviderUsage, type ClaudeUsageView, type SharedProviderUsage } from "../lib/claudeUsageRows";
 import { rangeLabel } from "../lib/usageCalendar";
 import type { ClaudeUsageReport } from "../types";
@@ -13,7 +13,7 @@ import { CustomTaskStatistics } from "./CustomTaskStatistics";
 import { DEFAULT_USAGE_TIME_SELECTION, USAGE_PERIODS, type UsageTimeSelection, type UsageTimeSelectionBinding } from "../lib/usageTimeSelection";
 
 const periodLabel = (period: UsageTimeSelection["period"], zh: boolean) => ({ today: zh ? "今日" : "Today", "7d": zh ? "近 7 天" : "Last 7 days", "30d": zh ? "近 30 天" : "Last 30 days", all: zh ? "全部时间" : "All time" })[period];
-const costLabel = (value: number | null, zh: boolean) => value === null ? (zh ? "暂无估算" : "Estimate unavailable") : `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const costLabel = (value: number | null, zh: boolean) => value === null ? (zh ? "暂无估算" : "Estimate unavailable") : formatCost(value, zh);
 const HISTORY_DAYS = 400;
 
 function ClaudeUsageRow({ row, detail, max, color, metric, total, zh, gemini }: { row: ModelUsage; detail?: string; max: number; color: string; metric: UsageMetric; total: number; zh: boolean; gemini: boolean }) {

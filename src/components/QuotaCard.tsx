@@ -312,7 +312,7 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
       <div className={`codex-ring-visual${innerProgress !== undefined ? " codex-ring-visual--dual" : ""}`}>
         <svg viewBox="0 0 140 140" aria-hidden="true">
           <circle className="codex-ring-track" cx="70" cy="70" r="53" pathLength="100" />
-          {personCosts ? <PersonCostArcs data={personCosts} progress={safeProgress} /> : <circle className="codex-ring-progress" cx="70" cy="70" r="53" pathLength="100" strokeDasharray={`${safeProgress} ${100 - safeProgress}`} />}
+          {personCosts ? <PersonCostArcs data={personCosts} progress={safeProgress} /> : (tone !== "weekly" || value !== "—") && <circle className="codex-ring-progress" cx="70" cy="70" r="53" pathLength="100" strokeDasharray={`${safeProgress} ${100 - safeProgress}`} />}
           {innerProgress !== undefined ? <>
             <circle className="codex-ring-track" cx="70" cy="70" r="42" pathLength="100" />
             <circle className="codex-ring-progress codex-ring-progress--five-hour" cx="70" cy="70" r="42" pathLength="100" strokeDasharray={`${innerProgress ?? 0} ${100 - (innerProgress ?? 0)}`} />
@@ -339,13 +339,13 @@ export function GeminiQuotaCard({ view, language, now }: { view: GeminiCockpitVi
   const weeklyResetLabel = english ? "Weekly reset" : "周重置";
   const fiveHourResetLabel = english ? "5h reset" : "5h 重置";
   const renderGeminiPool = (label: string, short: GeminiWindowView, week: GeminiWindowView, variant: "gemini-short" | "gemini-weekly") => {
-    const primary = week.remaining ?? short.remaining;
+    const hasReading = week.remaining !== null || short.remaining !== null;
     const awaiting = short.awaitingRefresh || week.awaitingRefresh;
-    const badge = awaiting || (view.quotaStatus === "stale" && primary !== null) ? pendingBadge : primary === null ? "—" : undefined;
+    const badge = awaiting || (view.quotaStatus === "stale" && hasReading) ? pendingBadge : hasReading ? undefined : "—";
     const percent = (value: number | null) => value === null ? "—" : `${number.format(value)}%`;
     return <QuotaRing
       label={label}
-      value={primary === null ? "—" : number.format(primary)}
+      value={week.remaining === null ? "—" : number.format(week.remaining)}
       progress={week.remaining ?? 0}
       innerProgress={short.remaining ?? undefined}
       tone="weekly"
@@ -915,9 +915,12 @@ export const QuotaCard = memo(function QuotaCard({
     const plus = isCodexPlus(snapshot);
     const short = fiveHourWindow(snapshot);
     const shortRemaining = fiveHourRemaining(snapshot);
-    const hasFiveHour = plus && shortRemaining !== null;
+    const shortResetTime = short?.resetsAt ? Date.parse(short.resetsAt) : NaN;
+    const shortWindowExpired = Number.isFinite(shortResetTime) && shortResetTime <= now.getTime();
+    const hasFiveHour = available && shortRemaining !== null && !shortWindowExpired;
     const focusWindow = quotaWindows.find(({ period }) => period === "weekly") ?? quotaWindows[0] ?? null;
-    const focusRemaining = focusWindow ? clampPercent(focusWindow.window.remainingPercent) : null;
+    const focusRemaining = focusWindow && Number.isFinite(focusWindow.window.remainingPercent)
+      ? clampPercent(focusWindow.window.remainingPercent) : null;
     const todayAdvice = buildTodayQuotaAdvice({
       rateLimitSnapshot: snapshot.rateLimitSnapshot,
       weeklyWindow: plus ? snapshot.weeklyWindow : focusWindow?.window ?? null,
@@ -934,8 +937,10 @@ export const QuotaCard = memo(function QuotaCard({
     const dailyBudgetExhausted = dailyBudgetUsageRatio !== null && dailyBudgetUsageRatio >= 100;
     const weeklyLabel = language === "en" ? "Weekly remaining" : "本周剩余";
     const dailyLabel = language === "en" ? "Today's used" : "今日已用";
-    const claudeFiveHourLabel = language === "en" ? "5h used" : "5h 已用";
-    const primaryResetsAt = (hasFiveHour ? short?.resetsAt : focusWindow?.window.resetsAt) ?? null;
+    const fiveHourRemainingLabel = language === "en" ? "5h remaining" : "5 小时剩余";
+    const claudeUsed = claudeView?.fiveHourUsed ?? null;
+    const claudeShortRemaining = claudeUsed === null ? null : 100 - claudeUsed;
+    const primaryResetsAt = focusWindow?.window.resetsAt ?? null;
     const weeklyResetLabel = language === "en" ? "Weekly reset" : "周重置";
     const fiveHourResetLabel = language === "en" ? "5h reset" : "5h 重置";
     const codexResetLabel = focusWindow?.period === "5h" ? fiveHourResetLabel
@@ -979,11 +984,14 @@ export const QuotaCard = memo(function QuotaCard({
     const claudeUnavailable = claudeView ? (
       <section className="codex-focus-unavailable"><strong role="status">{claudeQuotaMessage(claudeView, language)}</strong></section>
     ) : null;
-    const codexFiveHourFooter = hasFiveHour ? <span>{language === "en" ? "5h remaining" : "5 小时剩余"} <strong>{number.format(shortRemaining)}%</strong></span> : null;
+    const codexFiveHourFooter = hasFiveHour ? <>
+      <span>{fiveHourRemainingLabel} <strong>{number.format(shortRemaining)}%</strong></span>
+      <QuotaResetRow label={fiveHourResetLabel} resetsAt={short?.resetsAt ?? null} now={now} language={language} />
+    </> : null;
     const claudeResetRows = claudeView && <>
       <QuotaResetRow label={weeklyResetLabel} resetsAt={claudeView.weeklyResetsAt} now={now} language={language} />
       {claudeView.fiveHourUsed !== null || claudeView.fiveHourResetsAt !== null || claudeView.fiveHourAwaitingRefresh ? <>
-        <span>{claudeFiveHourLabel} <strong>{claudeView.fiveHourUsed === null ? "—" : number.format(claudeView.fiveHourUsed) + "%"}</strong></span>
+        <span>{fiveHourRemainingLabel} <strong>{claudeShortRemaining === null ? "—" : number.format(claudeShortRemaining) + "%"}</strong></span>
         <QuotaResetRow label={fiveHourResetLabel} resetsAt={claudeView.fiveHourResetsAt} now={now} language={language} awaitingRefresh={claudeView.fiveHourAwaitingRefresh} />
       </> : null}
     </>;
@@ -999,7 +1007,6 @@ export const QuotaCard = memo(function QuotaCard({
             <span>{focusWindow?.period === "5h" ? (language === "en" ? "5h remaining" : "5h 剩余") : focusWindow?.period === "monthly" ? t.monthlyShort : weeklyLabel} <strong>{available && focusRemaining !== null ? `${number.format(focusRemaining)}%` : "—"}</strong></span>
             <QuotaResetRow label={codexResetLabel} resetsAt={available ? focusWindow?.window.resetsAt ?? null : null} now={now} language={language} />
             {focusWindow?.period !== "5h" && codexFiveHourFooter}
-            {hasFiveHour && focusWindow?.period !== "5h" && <QuotaResetRow label={fiveHourResetLabel} resetsAt={available ? short?.resetsAt ?? null : null} now={now} language={language} />}
             {dailyBudgetUsageRatio !== null && dailyPersonCosts && dailyPersonCosts.people.length > 0 && (
               <PersonCostBar data={dailyPersonCosts} progress={dailyBudgetUsageRatio} label={dailyLabel} english={language === "en"} />
             )}
@@ -1012,7 +1019,7 @@ export const QuotaCard = memo(function QuotaCard({
         label="Claude"
         value={claudeView.weeklyRemaining === null ? "—" : number.format(claudeView.weeklyRemaining)}
         progress={claudeView.weeklyRemaining ?? 0}
-        innerProgress={claudeView.fiveHourUsed ?? undefined}
+        innerProgress={claudeShortRemaining ?? undefined}
         tone="weekly"
         variant="claude"
         badge={claudeQuotaBadge}
@@ -1080,21 +1087,20 @@ export const QuotaCard = memo(function QuotaCard({
                   {aiCodexRing}
                   {aiClaudeRing}
                 </div>
-              ) : available && focusWindow && focusRemaining !== null ? (
+              ) : available && (focusRemaining !== null || hasFiveHour) ? (
                 <>
                   <div className="codex-focus-ring-grid">
                     <QuotaRing
-                      label={hasFiveHour ? (language === "en" ? "5h remaining" : "5 小时剩余") : weeklyLabel}
-                      value={hasFiveHour ? number.format(shortRemaining) : String(focusRemaining)}
-                      progress={hasFiveHour ? snapshot.weeklyWindow?.remainingPercent ?? 0 : focusRemaining}
+                      label={weeklyLabel}
+                      value={focusRemaining === null ? "—" : number.format(focusRemaining)}
+                      progress={focusRemaining ?? 0}
                       innerProgress={hasFiveHour ? shortRemaining : undefined}
                       tone="weekly"
-                      detail={hasFiveHour ? (language === "en" ? "Inner 5h · outer week" : "内环 5h · 外环周") : undefined}
                       footer={(
                         <div className="weekly-reset-footer reset-countdown-footer codex-reset-footer">
-                          {hasFiveHour ? <span>{weeklyLabel} <strong>{snapshot.weeklyWindow ? number.format(snapshot.weeklyWindow.remainingPercent) + "%" : "—"}</strong></span> : null}
                           <QuotaResetRow label={language === "en" ? "Resets in" : "距重置"} resetsAt={primaryResetsAt} now={now} language={language} unknownLabel="—" />
-                          <span>{hasFiveHour ? fiveHourResetLabel : (language === "en" ? "Next reset" : "下次重置")} <strong>{focusResetDate(primaryResetsAt, language)}</strong></span>
+                          <span>{language === "en" ? "Next reset" : "下次重置"} <strong>{focusResetDate(primaryResetsAt, language)}</strong></span>
+                          {codexFiveHourFooter}
                           <span>{language === "en" ? "Reset credits" : "重置机会"} <strong>{resetCreditsLabel}</strong></span>
                         </div>
                       )}

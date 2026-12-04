@@ -52,7 +52,11 @@ export interface TokeiUsage extends TokeiGroupSettings {
 export type UsagePeriod = "today" | "7d" | "30d" | "week" | "month" | "all";
 export type UsageMetric = "tokens" | "cost";
 export const metricValue = (row: UsageMetrics, metric: UsageMetric) => metric === "cost" ? row.estimatedCostUsd : row.totalTokens;
-export const formatCost = (value: number | null, zh: boolean) => value === null ? (zh ? "暂无估算" : "Unavailable") : `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export function formatCost(value: number | null, zh: boolean): string {
+  if (value === null) return zh ? "暂无估算" : "Unavailable";
+  if (value > 0 && value < 0.005) return "<$0.01";
+  return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
 /** Virtual, never persisted. A device belongs to exactly one user; unassigned devices remain visible. */
 export function globalUsageData(data: TokeiUsage): TokeiUsage {

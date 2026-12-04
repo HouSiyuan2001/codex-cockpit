@@ -1,0 +1,434 @@
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection, OpenFlags};
+use serde::Serialize;
+use serde_json::Value;
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::{Duration, SystemTime},
+};
+
+const ACTIVITY_DB: &str = "task-pet-activity.sqlite";
+const ACTIVE_MS: i64 = 45 * 60 * 1000;
+const TAIL_BYTES: u64 = 1024 * 1024;
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Activity {
+    running: Option<u32>,
+    completed_at: Option<i64>,
+}
+
+#[derive(Default, Serialize)]
+pub(crate) struct TaskPetActivity {
+    codex: Activity,
+    claude: Activity,
+    gemini: Activity,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Status {
+    Running,
+    Idle,
+    Complete,
+}
+
+fn hook_event<'a>(provider: &str, data: &'a Value) -> Option<(&'a str, Status)> {
+    let (id, status) = match provider {
+        "claude" => {
+            let status = match data["hook_event_name"].as_str()? {
+                "SessionStart" | "SessionEnd" | "StopFailure" => Status::Idle,
+                "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => Status::Running,
+                "Stop" => Status::Complete,
+                _ => return None,
+            };
+            (data["session_id"].as_str()?, status)
+        }
+        "gemini" => {
+            let status = match data["hookEventName"].as_str()? {
+                "SessionStart" => Status::Idle,
+                "PreInvocation" | "PreToolUse" | "PostToolUse" => Status::Running,
+                "Stop" => match data["terminationReason"].as_str()? {
+                    "ERROR" | "USER_CANCELED" => Status::Idle,
+                    _ if data["fullyIdle"].as_bool() == Some(false) => Status::Running,
+                    "NO_TOOL_CALL" | "TERMINAL_STEP_TYPE" => Status::Complete,
+                    _ => Status::Idle,
+                },
+                _ => return None,
+            };
+            (data["conversationId"].as_str()?, status)
+        }
+        _ => return None,
+    };
+    (!id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'))
+    .then_some((id, status))
+}
+
+fn update_hook_activity(
+    path: &Path,
+    provider: &str,
+    session: &str,
+    status: Status,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let db = Connection::open(path)?;
+    db.busy_timeout(Duration::from_millis(500))?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS activity (
+             provider TEXT NOT NULL, session TEXT NOT NULL, active INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL, completed_at INTEGER,
+             PRIMARY KEY (provider, session)
+         );",
+    )?;
+    db.execute(
+        "INSERT INTO activity VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(provider, session) DO UPDATE SET
+             active = excluded.active, updated_at = excluded.updated_at,
+             completed_at = COALESCE(excluded.completed_at, activity.completed_at)
+         WHERE activity.updated_at <= excluded.updated_at",
+        params![
+            provider,
+            session,
+            status == Status::Running,
+            now,
+            (status == Status::Complete).then_some(now),
+        ],
+    )?;
+    db.execute(
+        "DELETE FROM activity WHERE updated_at < ?1",
+        [now - 86_400_000],
+    )?;
+    Ok(())
+}
+
+fn hook_activity(path: &Path, provider: &str, now: i64) -> Option<Activity> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    db.busy_timeout(Duration::from_millis(500)).ok()?;
+    db.query_row(
+        "SELECT COUNT(CASE WHEN active AND updated_at >= ?2 THEN 1 END), MAX(completed_at), COUNT(*)
+         FROM activity WHERE provider = ?1",
+        params![provider, now - ACTIVE_MS],
+        |row| {
+            let observed = row.get::<_, u32>(2)? > 0;
+            Ok(Activity {
+                running: observed.then_some(row.get(0)?),
+                completed_at: row.get(1)?,
+            })
+        },
+    ).ok()
+}
+
+pub(crate) fn capture_hook(provider: &str) {
+    let root = std::env::var_os("CODEX_COCKPIT_CONFIG_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| dirs::config_dir().map(|root| root.join("app.codexcockpit.desktop")));
+    let Some(root) = root else { return };
+    let preferences = crate::load_preferences(&root.join("preferences.json"));
+    if !preferences.pets_enabled
+        || (provider == "claude" && !preferences.claude_enabled)
+        || (provider == "gemini" && !preferences.gemini_enabled)
+    {
+        return;
+    }
+    let Ok(data) = serde_json::from_reader::<_, Value>(io::stdin().lock().take(4 * 1024 * 1024))
+    else {
+        return;
+    };
+    if let Some((session, status)) = hook_event(provider, &data) {
+        let _ = update_hook_activity(
+            &root.join(ACTIVITY_DB),
+            provider,
+            session,
+            status,
+            Utc::now().timestamp_millis(),
+        );
+    }
+}
+
+fn codex_turn(path: &Path) -> Option<(Status, i64)> {
+    let mut file = File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    let offset = size.saturating_sub(TAIL_BYTES);
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(TAIL_BYTES).read_to_end(&mut bytes).ok()?;
+    // A running process may be appending the final line. Both partial edges
+    // are skipped before looking for the latest lifecycle event.
+    let end = bytes.iter().rposition(|&byte| byte == b'\n')?;
+    let start = if offset == 0 {
+        0
+    } else {
+        bytes.iter().position(|&byte| byte == b'\n')? + 1
+    };
+    for line in bytes.get(start..end)?.rsplit(|&byte| byte == b'\n') {
+        if ![
+            b"task_started".as_slice(),
+            b"task_complete",
+            b"turn_aborted",
+        ]
+        .iter()
+        .any(|name| line.windows(name.len()).any(|part| part == *name))
+        {
+            continue;
+        }
+        let Ok(event) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        if event["type"] != "event_msg" {
+            continue;
+        }
+        let status = match event["payload"]["type"].as_str() {
+            Some("task_started") => Status::Running,
+            Some("task_complete") => Status::Complete,
+            Some("turn_aborted") => Status::Idle,
+            _ => continue,
+        };
+        let timestamp = DateTime::parse_from_rfc3339(event["timestamp"].as_str()?).ok()?;
+        return Some((status, timestamp.timestamp_millis()));
+    }
+    None
+}
+
+struct CachedRollout {
+    size: u64,
+    modified: SystemTime,
+    turn: Option<(Status, i64)>,
+}
+
+fn codex_activity(root: &Path, now: i64) -> Option<Activity> {
+    let db = Connection::open_with_flags(
+        root.join("state_5.sqlite"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .ok()?;
+    db.busy_timeout(Duration::from_millis(300)).ok()?;
+    let mut query = db
+        .prepare(
+            "SELECT rollout_path FROM threads
+         WHERE archived = 0 AND COALESCE(agent_role, '') = '' AND source NOT LIKE '%subagent%'
+           AND updated_at >= ?1
+         ORDER BY updated_at DESC LIMIT 64",
+        )
+        .ok()?;
+    let paths = query
+        .query_map([(now - ACTIVE_MS) / 1000], |row| row.get::<_, String>(0))
+        .ok()?;
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedRollout>>> = OnceLock::new();
+    let mut cache = CACHE.get_or_init(Default::default).lock().ok()?;
+    let mut recent_paths = HashSet::new();
+    let mut running = 0;
+    let mut completed_at = None;
+    for path in paths {
+        let path = PathBuf::from(path.ok()?);
+        let Ok(metadata) = path.metadata() else {
+            continue;
+        };
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
+        recent_paths.insert(path.clone());
+        let entry = cache.entry(path.clone()).or_insert(CachedRollout {
+            size: 0,
+            modified: SystemTime::UNIX_EPOCH,
+            turn: None,
+        });
+        if entry.size != metadata.len() || entry.modified != modified {
+            let new_turn = codex_turn(&path);
+            // Keep a known turn if this append is incomplete or the start
+            // event has moved beyond the bounded tail during a long turn.
+            if new_turn.is_some() || metadata.len() < entry.size {
+                entry.turn = new_turn;
+            }
+            entry.size = metadata.len();
+            entry.modified = modified;
+        }
+        let Some((status, timestamp)) = entry.turn else {
+            continue;
+        };
+        match status {
+            Status::Running if timestamp >= now - ACTIVE_MS => running += 1,
+            Status::Complete => {
+                completed_at = Some(completed_at.unwrap_or(timestamp).max(timestamp))
+            }
+            _ => {}
+        }
+    }
+    cache.retain(|path, _| recent_paths.contains(path));
+    Some(Activity {
+        running: Some(running),
+        completed_at,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn get_task_pet_activity(app: tauri::AppHandle) -> TaskPetActivity {
+    let Ok(root) = crate::app_config_dir(&app) else {
+        return TaskPetActivity::default();
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let preferences = crate::load_preferences(&root.join("preferences.json"));
+        if !preferences.pets_enabled {
+            return TaskPetActivity::default();
+        }
+        crate::task_pet_hooks::register_enabled(&preferences);
+        let now = Utc::now().timestamp_millis();
+        let codex_root = std::env::var_os("CODEX_HOME")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
+        let db = root.join(ACTIVITY_DB);
+        TaskPetActivity {
+            codex: codex_root
+                .and_then(|root| codex_activity(&root, now))
+                .unwrap_or_default(),
+            claude: hook_activity(&db, "claude", now).unwrap_or_default(),
+            gemini: hook_activity(&db, "gemini", now).unwrap_or_default(),
+        }
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+pub(crate) async fn open_task_pet_app(provider: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || open_provider_app(&provider))
+        .await
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn open_provider_app(provider: &str) -> bool {
+    let bundle = match provider {
+        "codex" => "com.openai.codex",
+        "claude" => "com.anthropic.claudefordesktop",
+        "gemini" => "com.google.antigravity",
+        _ => return false,
+    };
+    std::process::Command::new("/usr/bin/open")
+        .args(["-b", bundle])
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+#[cfg(windows)]
+fn open_provider_app(provider: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    let (names, labels) = match provider {
+        "codex" => ("'Codex','ChatGPT'", "'Codex','ChatGPT'"),
+        "claude" => ("'Claude'", "'Claude','Claude Code'"),
+        "gemini" => (
+            "'Antigravity','Antigravity IDE'",
+            "'Antigravity','Google Antigravity','Antigravity IDE'",
+        ),
+        _ => return false,
+    };
+    let script = format!(
+        r#"$shell = New-Object -ComObject WScript.Shell
+foreach ($window in (Get-Process -Name {names} -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)) {{
+    if ($shell.AppActivate($window.Id)) {{ exit 0 }}
+}}
+$app = Get-StartApps | Where-Object {{ $_.Name -in @({labels}) }} | Select-Object -First 1
+if ($app) {{ Start-Process explorer.exe ('shell:AppsFolder\' + $app.AppID); exit 0 }}
+exit 1"#
+    );
+    std::process::Command::new("powershell.exe")
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+#[cfg(target_os = "linux")]
+fn open_provider_app(provider: &str) -> bool {
+    let ids: &[&str] = match provider {
+        "codex" => &["codex", "com.openai.codex"],
+        "claude" => &["claude", "com.anthropic.claudefordesktop"],
+        "gemini" => &[
+            "antigravity",
+            "google-antigravity",
+            "antigravity-ide",
+            "com.google.antigravity",
+        ],
+        _ => return false,
+    };
+    ids.iter().any(|id| {
+        std::process::Command::new("wmctrl")
+            .args(["-x", "-a", id])
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }) || ids.iter().any(|id| {
+        std::process::Command::new("gtk-launch")
+            .arg(id)
+            .output()
+            .is_ok_and(|output| output.status.success())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gemini_keeps_working_when_background_commands_are_running() {
+        let event = serde_json::json!({
+            "hookEventName": "Stop", "conversationId": "test-1",
+            "terminationReason": "NO_TOOL_CALL", "fullyIdle": false
+        });
+        assert_eq!(
+            hook_event("gemini", &event),
+            Some(("test-1", Status::Running))
+        );
+        let mut event = event;
+        event["terminationReason"] = "USER_CANCELED".into();
+        assert_eq!(hook_event("gemini", &event), Some(("test-1", Status::Idle)));
+    }
+
+    #[test]
+    fn codex_ignores_partial_lines_and_matches_terminal_event() {
+        let path = std::env::temp_dir().join(format!("cockpit-pet-turn-{}", std::process::id()));
+        std::fs::write(&path, concat!(
+            "{\"timestamp\":\"2026-12-03T20:00:00Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n",
+            "{\"timestamp\":\"2026-12-03T20:00:01Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"turn_aborted\"}}\n",
+            "{\"type\":\"task_complete\""
+        )).unwrap();
+        assert_eq!(
+            codex_turn(&path).map(|(status, _)| status),
+            Some(Status::Idle)
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn hook_counts_sessions_and_preserves_completion_on_exit() {
+        let path =
+            std::env::temp_dir().join(format!("cockpit-pet-activity-{}", std::process::id()));
+        for (session, status, now) in [
+            ("a", Status::Running, 1),
+            ("b", Status::Running, 2),
+            ("a", Status::Running, 3),
+        ] {
+            update_hook_activity(&path, "claude", session, status, now).unwrap();
+        }
+        assert_eq!(hook_activity(&path, "claude", 3).unwrap().running, Some(2));
+        update_hook_activity(&path, "claude", "a", Status::Complete, 4).unwrap();
+        update_hook_activity(&path, "claude", "a", Status::Idle, 5).unwrap();
+        let current = hook_activity(&path, "claude", 5).unwrap();
+        assert_eq!(current.running, Some(1));
+        assert_eq!(current.completed_at, Some(4));
+        assert_eq!(
+            hook_activity(&path, "claude", ACTIVE_MS + 10)
+                .unwrap()
+                .running,
+            Some(0)
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+}

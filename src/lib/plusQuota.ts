@@ -6,10 +6,12 @@ export function isCodexPlus(snapshot: ProviderSnapshot): boolean {
 
 export function fiveHourWindow(snapshot: ProviderSnapshot): UsageWindow | null {
   const window = snapshot.shortWindow;
-  return window?.windowSeconds === 18_000 && Number.isFinite(window.remainingPercent) ? window : null;
+  if (window?.windowSeconds !== 18_000) return null;
+  const remaining = window.remainingPercent;
+  return Number.isFinite(remaining) && remaining >= 0 && remaining <= 100 ? window : null;
 }
 
 export function fiveHourRemaining(snapshot: ProviderSnapshot): number | null {
   const window = fiveHourWindow(snapshot);
-  return window ? Math.min(100, Math.max(0, window.remainingPercent)) : null;
+  return window?.remainingPercent ?? null;
 }

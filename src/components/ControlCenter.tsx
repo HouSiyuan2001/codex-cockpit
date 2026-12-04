@@ -93,6 +93,7 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
     appearance: "主题",
     backgroundBlur: "背景模糊",
     capsuleLiquidGlass: "液态玻璃",
+    pets: "宠物",
     backgroundBlurHint: "关闭后使用清晰透明背景",
     system: "跟随系统",
     light: "浅色",
@@ -121,6 +122,7 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
     appearance: "Theme",
     backgroundBlur: "Background blur",
     capsuleLiquidGlass: "Liquid Glass",
+    pets: "Pets",
     backgroundBlurHint: "Use a clear transparent background when off",
     system: "System",
     light: "Light",
@@ -256,6 +258,10 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
             ))}
           </div>
           <div className="minimal-toggle-list minimal-toggle-list--appearance">
+            <label className="minimal-toggle-row">
+              <strong>{labels.pets}</strong>
+              <span className="switch"><input type="checkbox" aria-label={labels.pets} checked={preferences.petsEnabled} onChange={(event) => updatePreferences({ petsEnabled: event.target.checked })} /><i /></span>
+            </label>
             <label className="minimal-toggle-row">
               <span><strong>{labels.backgroundBlur}</strong><small>{labels.backgroundBlurHint}</small></span>
               <span className="switch"><input type="checkbox" aria-label={labels.backgroundBlur} checked={preferences.backgroundBlur} onChange={(event) => updatePreferences({ backgroundBlur: event.target.checked })} /><i /></span>

@@ -126,17 +126,17 @@ it("puts Codex and Claude weekly quotas side by side in the AI cockpit", () => {
   expect(screen.getByRole("group", { name: "Codex 74%" })).toHaveTextContent("周重置 6天2小时");
   const claude = screen.getByRole("group", { name: "Claude 43%" });
   expect(claude).toHaveClass("codex-ring-card--claude");
-  expect(claude).toHaveTextContent("5h 已用 38%");
+  expect(claude).toHaveTextContent("5 小时剩余 62%");
   expect(claude).toHaveTextContent("周重置 2天20小时");
   expect(claude).toHaveTextContent("5h 重置 2小时30分");
-  expect(claude.querySelector(".codex-ring-progress--five-hour")).toHaveAttribute("stroke-dasharray", "38 62");
+  expect(claude.querySelector(".codex-ring-progress--five-hour")).toHaveAttribute("stroke-dasharray", "62 38");
 });
 
 it("marks a Claude session awaiting a fresh reading once its reset time passes", () => {
   const expired = { ...quota, fiveHour: { usedPercent: 85, resetsAt: now.toISOString() } };
   renderCard("ai", {}, expired);
   const claude = screen.getByRole("group", { name: "Claude 43%" });
-  expect(claude).toHaveTextContent("5h 已用 —");
+  expect(claude).toHaveTextContent("5 小时剩余 —");
   expect(claude).toHaveTextContent("5h 重置 待更新");
   expect(claude).toHaveTextContent("待更新");
   expect(claude).not.toHaveTextContent("85%");

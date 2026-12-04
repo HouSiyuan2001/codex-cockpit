@@ -13,6 +13,8 @@ it("recognizes Plus but not Pro, Prolite, other providers or unknown plans", () 
 it("keeps missing, non-finite and non-5h windows unknown while preserving zero", () => {
   expect(fiveHourRemaining(snapshot("PLUS", 0))).toBe(0);
   expect(fiveHourRemaining(snapshot("PLUS", NaN))).toBeNull();
+  expect(fiveHourRemaining(snapshot("PLUS", -1))).toBeNull();
+  expect(fiveHourRemaining(snapshot("PLUS", 101))).toBeNull();
   expect(fiveHourRemaining(snapshot("PLUS", 42, 604800))).toBeNull();
   expect(fiveHourRemaining({ ...snapshot("PLUS"), shortWindow: null })).toBeNull();
 });

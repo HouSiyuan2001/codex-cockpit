@@ -30,6 +30,7 @@
         "shadow": false,
         "backgroundThrottling": "disabled",
         "focus": false,
+        "acceptFirstMouse": true,
         "visible": true
       }
     ],

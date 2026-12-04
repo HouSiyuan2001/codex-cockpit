@@ -432,7 +432,22 @@ export async function reconnectVolcengine(): Promise<VolcengineDiagnostics> {
 }
 
 export async function getPreferences(): Promise<WidgetPreferences> {
-  if (!isTauri()) return defaultPreferences;
+  if (!isTauri()) {
+    const params = new URLSearchParams(window.location.search);
+    if (import.meta.env.DEV && params.get("petPreview") === "1") {
+      const providers = (params.get("providers") ?? "codex,claude,gemini").split(",");
+      return {
+        ...defaultPreferences,
+        codexFocusMode: true,
+        cockpitMode: "ai",
+        petsEnabled: params.get("pets") === "1",
+        codexEnabled: providers.includes("codex"),
+        claudeEnabled: providers.includes("claude"),
+        geminiEnabled: providers.includes("gemini"),
+      };
+    }
+    return defaultPreferences;
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<WidgetPreferences>("get_preferences");
 }

@@ -23,6 +23,8 @@ mod qoder;
 mod quota_tray;
 mod reset_forecast;
 mod shared_settings;
+mod task_pet_activity;
+mod task_pet_hooks;
 mod task_sync;
 mod tokei_usage;
 mod trae;
@@ -86,7 +88,8 @@ const CAPSULE_LOGICAL_WIDTH: f64 = 88.0;
 // The AI capsule contains two readings. Match aiCapsuleLogicalWidth in QuotaCard.tsx.
 const CAPSULE_MAX_LOGICAL_WIDTH: f64 = 320.0;
 const CAPSULE_LOGICAL_HEIGHT: f64 = 40.0;
-const CAPSULE_MAX_LOGICAL_HEIGHT: f64 = 88.0;
+// Allow the tallest compact capsule to carry the pet row (PET_OVERHANG in App.tsx).
+const CAPSULE_MAX_LOGICAL_HEIGHT: f64 = 88.0 + 45.0;
 const ISLAND_LOGICAL_WIDTH: f64 = 400.0;
 const ISLAND_LOGICAL_HEIGHT: f64 = 38.0;
 const EXPANDED_LOGICAL_WIDTH: f64 = 520.0;
@@ -982,6 +985,11 @@ async fn get_gemini_usage(days: Option<u32>) -> Result<claude_usage::ClaudeUsage
     tauri::async_runtime::spawn_blocking(move || gemini_usage::read_usage(days.unwrap_or(35)))
         .await
         .map_err(|_| "gemini_usage_unavailable".into())
+}
+
+pub fn capture_task_pet_activity(provider: &str) {
+    task_pet_activity::capture_hook(provider);
+    println!("{{}}");
 }
 
 pub fn capture_antigravity_statusline_quota() {
@@ -3067,6 +3075,29 @@ mod geometry_tests {
     }
 
     #[test]
+    fn double_row_capsule_reserves_the_pet_row_at_native_scale() {
+        for scale in [1.0, 2.0] {
+            let inset = logical_to_physical(EDGE_SAFE_INSET_LOGICAL, scale);
+            let size = collapsed_physical_size_with_dimensions(
+                CompactMode::Capsule,
+                scale,
+                inset,
+                Some(180.0),
+                Some(70.0 + 45.0),
+            );
+            assert_eq!(size.height, logical_to_physical(123.0, scale));
+            let rect = WidgetRect {
+                position: PhysicalPosition::new(0, 0),
+                size,
+            };
+            assert_eq!(
+                infer_mode(rect, CompactMode::Capsule, scale, inset),
+                WidgetMode::Collapsed
+            );
+        }
+    }
+
+    #[test]
     fn double_row_capsules_and_all_four_corners_resolve_cleanly() {
         let inset = logical_to_physical(EDGE_SAFE_INSET_LOGICAL, 2.0);
         let size = collapsed_physical_size_with_dimensions(
@@ -4058,6 +4089,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_icon::set_app_icon_theme,
+            task_pet_activity::get_task_pet_activity,
+            task_pet_activity::open_task_pet_app,
             set_capsule_glass,
             local_usage::get_local_usage_source,
             local_usage::save_local_usage_source,

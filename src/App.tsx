@@ -1,5 +1,5 @@
 import { menuBarQuotas } from "./lib/menuBarQuota";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { setAppIconTheme } from "./lib/appIcon";
 import { useSharedDailyPlan } from "./hooks/useSharedDailyPlan";
 import { useClaudeQuota, useLocalProviderUsage, useSharedClaudeQuota } from "./hooks/useClaudeUsage";
@@ -13,6 +13,8 @@ import { mergeSyncedComfortFeedback } from "./lib/comfortSync";
 import { getSyncedComfortFeedback } from "./lib/usageSyncBridge";
 import { activeManualResetRisk, getPersonPlan, savePersonPlan, planPreferences, planDateKey, type PersonPlan } from "./lib/personPlanSync";
 import { QuotaCard, QuotaIsland, QuotaOrb } from "./components/QuotaCard";
+import { useTaskPetActivity } from "./lib/useTaskPetActivity";
+import { TaskPetPreview } from "./components/TaskPetPreview";
 import { isCodexPlus, fiveHourRemaining, fiveHourWindow } from "./lib/plusQuota";
 import { ControlCenter, type ControlCenterPage } from "./components/ControlCenter";
 import { InlineUpdate } from "./components/InlineUpdate";
@@ -58,15 +60,25 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+// The pet row overlaps the existing 4px window inset.
+const PET_OVERHANG = 45;
+const PET_WIDTH = 45;
+const PET_GAP = 3;
+
+function expandedSurfaceHeight(card: HTMLElement): number | undefined {
+  const height = measureSurfaceHeight(card);
+  return height === undefined ? undefined : height + (card.parentElement?.classList.contains("capsule-pet-preview") ? PET_OVERHANG : 0);
+}
+
 function measureExpandedContentHeight(): number | undefined {
   const card = document.querySelector<HTMLElement>(".quota-card");
-  return card ? measureSurfaceHeight(card) : undefined;
+  return card ? expandedSurfaceHeight(card) : undefined;
 }
 
 function setWidgetSurfaceSizing(active: boolean): void {
   if (active) {
     if (usesWidgetMorph() && !document.documentElement.dataset.widgetMorphPreparing
-      && document.querySelector("#root > .quota-orb, #root > .quota-island")) prepareSurfaceCrossfade();
+      && document.querySelector(":is(#root, #root > .capsule-pet-preview) > :is(.quota-orb, .quota-island)")) prepareSurfaceCrossfade();
     document.documentElement.dataset.widgetResizing = "true";
   }
   else {
@@ -850,8 +862,14 @@ export default function App() {
     sharedRatio: geminiFiveHourUsedPercent(geminiView.sharedFiveHour.remaining),
     fontScale: preferences.fontScale,
   }) : null, [activeCockpitMode, capsuleCorner, claudeCapsuleRatio, compactCapsuleRatio, compactLayout, geminiView.geminiFiveHour.remaining, geminiView.sharedFiveHour.remaining, preferences.fontScale, providerFlags.claude, providerFlags.codex, providerFlags.gemini]);
-  const compactCapsuleWidth = capsuleDimensions?.width;
-  const compactCapsuleHeight = capsuleDimensions?.height;
+  const simulatePets = import.meta.env.DEV && !isTauri()
+    && new URLSearchParams(window.location.search).get("petPreview") === "1";
+  const showCapsulePets = preferences.petsEnabled && capsuleDimensions !== null;
+  const petActivity = useTaskPetActivity(showCapsulePets);
+  const petCount = Number(showCodex) + Number(showClaude) + Number(showGemini);
+  const petWidth = showCapsulePets ? petCount * PET_WIDTH + (petCount - 1) * PET_GAP : 0;
+  const compactCapsuleWidth = capsuleDimensions ? Math.max(capsuleDimensions.width, petWidth) : undefined;
+  const compactCapsuleHeight = capsuleDimensions ? capsuleDimensions.height + (showCapsulePets ? PET_OVERHANG : 0) : undefined;
   const dailyPersonCosts = useMemo(() => {
     const costs = buildDailyPersonCosts(comfortUsage, planningNow, preferences.personRingColors);
     return comfortUsageError ? { ...costs, partial: true } : costs;
@@ -1062,7 +1080,7 @@ export default function App() {
           // synthesized resize events cannot reverse a half-painted surface.
           if (usesWidgetMorph()) window.requestAnimationFrame(() => {
             if (hoverSequence.current === sequence && !widgetTransitioning.current
-              && !document.querySelector("#root > .quota-card")?.matches(":hover")) handleHover(false);
+              && !document.querySelector("#root > :is(.quota-card, .capsule-pet-preview)")?.matches(":hover")) handleHover(false);
           });
         })
         .catch(() => {
@@ -1110,7 +1128,7 @@ export default function App() {
   const comfortPromptKey = providerFlags.codex && (activeCockpitMode === "codex" || activeCockpitMode === "ai") && comfortPrompt
     ? `${comfortPrompt.personId ?? ""}:${comfortPrompt.localDate}` : null;
   useEffect(() => {
-    if (!comfortPromptKey) {
+    if (simulatePets || !comfortPromptKey) {
       autoExpandedComfortPrompt.current = null;
       return;
     }
@@ -1146,7 +1164,7 @@ export default function App() {
       widgetTransitioning.current = false;
       setWidgetSurfaceSizing(false);
     };
-  }, [comfortPromptKey, compactLayout, controlOpen]);
+  }, [comfortPromptKey, compactLayout, controlOpen, simulatePets]);
 
   const handleSliderInteraction = useCallback((active: boolean) => {
     sliderInteracting.current = active;
@@ -1235,7 +1253,7 @@ export default function App() {
       if (widgetTransitioning.current || controlOpenRef.current) return;
       // Decorative layers intentionally extend beyond the rounded card. Their
       // scroll overflow must not inflate the native window at screen edges.
-      const contentHeight = measureSurfaceHeight(card);
+      const contentHeight = expandedSurfaceHeight(card);
       if (contentHeight === undefined || Math.abs(contentHeight - lastHeight) < 1) return;
       lastHeight = contentHeight;
       void resizeWidgetToContent(contentHeight, body !== null).catch(() => setOperationError("Widget resize failed."));
@@ -1254,12 +1272,12 @@ export default function App() {
       window.removeEventListener("resize", scheduleSync);
       if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
     };
-  }, [activeCockpitMode, compact, controlOpen]);
+  }, [activeCockpitMode, compact, controlOpen, showCapsulePets]);
 
   useEffect(() => {
     if (!startupReady || !current) return;
     const timer = window.setTimeout(() => {
-      const rootSurface = document.querySelector<HTMLElement>("#root > .quota-card, #root > .quota-orb, #root > .quota-island");
+      const rootSurface = document.querySelector<HTMLElement>(":is(#root, #root > .capsule-pet-preview) > :is(.quota-card, .quota-orb, .quota-island)");
       if (!rootSurface) return;
       const rootRect = rootSurface.getBoundingClientRect();
       const cards = Array.from(document.querySelectorAll<HTMLElement>(".codex-ring-card")).map((el) => {
@@ -1321,12 +1339,22 @@ export default function App() {
 
   if (!current) return <div className="loading-card" aria-label={t.loadingQuota}><span /><span /><span /></div>;
 
+  const withPets = (surface: ReactNode) => showCapsulePets && !controlOpen ? (
+    <div className={`capsule-pet-preview capsule-pet-preview--${compact ? "compact" : "expanded"}`}
+      style={{ "--pet-overhang": `${PET_OVERHANG}px`, "--pet-width": `${PET_WIDTH}px`, "--pet-gap": `${PET_GAP}px` } as CSSProperties}
+      onMouseEnter={compact ? undefined : () => handleHover(true)}
+      onMouseLeave={compact ? undefined : () => handleHover(false)}>
+      <TaskPetPreview english={language === "en"} enabled={providerFlags} simulate={simulatePets} activity={petActivity} />
+      {surface}
+    </div>
+  ) : surface;
+
   if (compact) {
     const selectCompactProvider = (provider: ProviderId) => {
       const index = orderedSnapshots.findIndex((item) => item.provider === provider);
       if (index >= 0) setActiveIndex(index);
     };
-    return compactLayout === "bar" ? (
+    const compactWidget = compactLayout === "bar" ? (
       <QuotaIsland
         snapshot={current}
         snapshots={orderedSnapshots}
@@ -1370,9 +1398,10 @@ export default function App() {
         onActivate={() => handleHover(true)}
       />
     );
+    return withPets(compactWidget);
   }
 
-  return (
+  return withPets(
     <QuotaCard
       snapshot={current}
       snapshots={orderedSnapshots}
@@ -1430,7 +1459,10 @@ export default function App() {
       }}
       onLock={() => { setOperationError(null); void setAlwaysOnTop(!preferences.alwaysOnTop).then((value) => { const normalized = normalizeWidgetPreferences(value); ++preferenceSaveSequence.current; preferencesRef.current = normalized; confirmedPreferencesRef.current = normalized; setPreferences(normalized); }).catch(() => setOperationError("Always-on-top toggle failed.")); }}
       onDrag={() => { void startDragging().catch(() => setOperationError("Widget drag failed.")); }}
-      onHover={handleHover}
+      onHover={(value) => {
+        if (value || !showCapsulePets || controlOpen
+          || !document.querySelector(".capsule-pet-preview--expanded:hover")) handleHover(value);
+      }}
       onRefresh={() => refreshQuotas(true)}
       onDiagnostics={openVolcengineDiagnostics}
       onCloseDiagnostics={() => setDiagnosticsOpen(false)}

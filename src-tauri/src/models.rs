@@ -122,6 +122,8 @@ pub struct WidgetPreferences {
     pub background_blur: bool,
     #[serde(default)]
     pub capsule_liquid_glass: bool,
+    #[serde(default = "default_true")]
+    pub pets_enabled: bool,
     #[serde(default)]
     pub person_ring_colors: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -277,6 +279,7 @@ impl Default for WidgetPreferences {
             font_scale: default_font_scale(),
             background_blur: true,
             capsule_liquid_glass: false,
+            pets_enabled: true,
             person_ring_colors: Default::default(),
             risk_first: false,
             show_history_sparklines: true,

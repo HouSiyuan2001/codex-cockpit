@@ -73,21 +73,30 @@ describe("Plus dual quota display", () => {
     rerender(<QuotaOrb snapshot={codex} compactLayout="capsule" onDrag={() => {}} />);
     expect(container.querySelector(".capsule-ring--five-hour")).not.toBeInTheDocument();
   });
-  it("shows 5h main value and weekly secondary value without changing daily planning", () => {
-    const { container, rerender } = render(<QuotaCard snapshot={plus} snapshots={[plus]} preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, language: "en" }}
+  it("shows weekly remainder in the center and 5h remainder on the inner ring", () => {
+    const now = new Date("2026-07-16T04:00:00Z");
+    const { container, rerender } = render(<QuotaCard snapshot={plus} snapshots={[plus]} now={now} preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, language: "en" }}
       onSelectProvider={() => {}} onLock={() => {}} onLanguage={() => {}} onDrag={() => {}} onHover={() => {}} consumingProviders={new Set()} />);
-    expect(screen.getByRole("group", { name: "5h remaining 42%" })).toHaveTextContent("Weekly remaining 74%");
+    expect(screen.getByRole("group", { name: "Weekly remaining 74%" })).toHaveTextContent("5h remaining 42%");
     expect(container.querySelector(".codex-ring-progress--five-hour")).toHaveAttribute("stroke-dasharray", "42 58");
     const readout = container.querySelector(".codex-ring-card--weekly .codex-ring-value") as HTMLElement;
-    expect(readout).toHaveTextContent("42%");
+    expect(readout).toHaveTextContent("74%");
     expect(readout.style.getPropertyValue("--ring-readout-fit")).toBe("1");
     expect(container.querySelector(".codex-ring-visual--dual")).toBeInTheDocument();
-    rerender(<QuotaCard snapshot={{ ...plus, shortWindow: null }} snapshots={[plus]} preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, language: "en" }}
+    rerender(<QuotaCard snapshot={{ ...plus, shortWindow: null }} snapshots={[plus]} now={now} preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, language: "en" }}
       onSelectProvider={() => {}} onLock={() => {}} onLanguage={() => {}} onDrag={() => {}} onHover={() => {}} consumingProviders={new Set()} />);
     expect(screen.queryByRole("group", { name: "5h remaining" })).not.toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Weekly remaining 74%" })).toBeInTheDocument();
     expect(container.querySelector(".codex-ring-progress--five-hour")).not.toBeInTheDocument();
     expect(container.querySelector(".codex-ring-visual--dual")).not.toBeInTheDocument();
+    rerender(<QuotaCard snapshot={{ ...plus, shortWindow: { ...plus.shortWindow!, remainingPercent: -1 } }} snapshots={[plus]} now={now}
+      preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, language: "en" }}
+      onSelectProvider={() => {}} onLock={() => {}} onLanguage={() => {}} onDrag={() => {}} onHover={() => {}} consumingProviders={new Set()} />);
+    expect(container.querySelector(".codex-ring-progress--five-hour")).not.toBeInTheDocument();
+    rerender(<QuotaCard snapshot={plus} snapshots={[plus]} now={new Date("2026-07-16T05:00:00Z")}
+      preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, language: "en" }}
+      onSelectProvider={() => {}} onLock={() => {}} onLanguage={() => {}} onDrag={() => {}} onHover={() => {}} consumingProviders={new Set()} />);
+    expect(container.querySelector(".codex-ring-progress--five-hour")).not.toBeInTheDocument();
   });
   it("uses remaining-quota warning thresholds when a missing 5h falls back to the week", () => {
     const weeklyOnly = { ...plus, shortWindow: null };

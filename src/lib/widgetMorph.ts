@@ -44,7 +44,7 @@ export function usesWidgetMorph(): boolean {
 }
 
 function surface(): HTMLElement | null {
-  return document.querySelector<HTMLElement>("#root > .quota-card, #root > .quota-orb, #root > .quota-island");
+  return document.querySelector<HTMLElement>(":is(#root, #root > .capsule-pet-preview) > :is(.quota-card, .quota-orb, .quota-island)");
 }
 
 /** The small frame in the expanded surface's coordinates, including DPI and

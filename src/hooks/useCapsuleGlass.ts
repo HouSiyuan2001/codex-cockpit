@@ -27,7 +27,7 @@ export function useCapsuleGlass(enabled: boolean, dark: boolean) {
       if (width === 0 || height === 0) return;
       const radius = parseFloat(getComputedStyle(node).borderTopLeftRadius);
       const frame = { x, y, width, height, radius, dark };
-      const key = JSON.stringify(frame);
+      const key = JSON.stringify([frame, window.innerWidth, window.innerHeight]);
       if (key === previousFrame) return;
       previousFrame = key;
       void setGlass(frame).then((ready) => {
@@ -35,6 +35,7 @@ export function useCapsuleGlass(enabled: boolean, dark: boolean) {
       });
     });
     observer.observe(node);
+    observer.observe(document.documentElement);
 
     return () => {
       active = false;

@@ -729,6 +729,11 @@ pub(crate) fn aggregate_usage(
         .collect()
 }
 
+pub(crate) fn standard_model_price(id: &str) -> Option<(&'static str, ClaudePrice)> {
+    let model = find_model(id)?;
+    Some((model.name, model.standard))
+}
+
 pub fn price_list() -> Vec<ClaudeModelPrice> {
     MODELS
         .iter()

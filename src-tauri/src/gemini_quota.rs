@@ -517,15 +517,32 @@ fn statusline_path() -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn windows_statusline_command(exe: &Path) -> Option<String> {
+    windows_json_hook_command(exe, "--antigravity-statusline", None)
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_json_hook_command(
+    exe: &Path,
+    args: &str,
+    marker: Option<&str>,
+) -> Option<String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
 
     // Antigravity passes the hook through cmd.exe. Keep the path and script
     // out of cmd's quote handling, and forward the original JSON bytes.
     let exe = exe.to_str()?.replace('\'', "''");
+    let guard = if marker.is_some() {
+        format!("if (!(Test-Path -LiteralPath '{exe}' -PathType Leaf)) {{ exit 0 }}\n")
+    } else {
+        String::new()
+    };
+    let suffix = marker
+        .map(|marker| format!("\n{marker}"))
+        .unwrap_or_default();
     let script = format!(
-        r#"$start = New-Object System.Diagnostics.ProcessStartInfo
+        r#"{guard}$start = New-Object System.Diagnostics.ProcessStartInfo
 $start.FileName = '{exe}'
-$start.Arguments = '--antigravity-statusline'
+$start.Arguments = '{args}'
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
 $start.RedirectStandardInput = $true
@@ -536,7 +553,7 @@ try {{
     $child.StandardInput.Close()
 }}
 $child.WaitForExit()
-exit $child.ExitCode"#
+exit $child.ExitCode{suffix}"#
     );
     let bytes: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
     Some(format!(

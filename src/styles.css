@@ -300,38 +300,38 @@ html[data-widget-resizing="true"] .quota-card:not(.quota-orb) {
 
 /* Fade the dashboard before its clipping window closes; keep glyphs at their
    final size. Re-entering reverses the same opacity transition. */
-#root > .quota-card > :not(.aurora) {
+:is(#root, #root > .capsule-pet-preview) > .quota-card > :not(.aurora) {
   transition: opacity 120ms ease-out;
 }
-html[data-widget-collapsing="true"] #root > .quota-card:not(.quota-orb) > :not(.aurora) {
+html[data-widget-collapsing="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card:not(.quota-orb) > :not(.aurora) {
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  #root > .quota-card > :not(.aurora) { transition-duration: 0ms; }
+  :is(#root, #root > .capsule-pet-preview) > .quota-card > :not(.aurora) { transition-duration: 0ms; }
 }
 
 /* Windows changes its native bounds once. The visual silhouette is a single
    rounded inset, never the intersection of a card and a moving square window. */
-html[data-widget-morph-preparing="true"] #root > :is(.quota-card, .quota-orb, .quota-island),
-html[data-widget-morph-settling="true"] #root > :is(.quota-card, .quota-orb, .quota-island) {
+html[data-widget-morph-preparing="true"] :is(#root, #root > .capsule-pet-preview) > :is(.quota-card, .quota-orb, .quota-island),
+html[data-widget-morph-settling="true"] :is(#root, #root > .capsule-pet-preview) > :is(.quota-card, .quota-orb, .quota-island) {
   visibility: hidden;
 }
-html[data-widget-morph-active="true"] #root > .quota-card {
+html[data-widget-morph-active="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card {
   border-radius: 0 !important;
   will-change: clip-path;
   pointer-events: none;
 }
-html[data-widget-morph-active="true"] #root > .quota-card,
-html[data-widget-morph-active="true"] #root > .quota-card *,
-html[data-widget-morph-active="true"] #root > .quota-card::before,
-html[data-widget-morph-active="true"] #root > .quota-card::after {
+html[data-widget-morph-active="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card,
+html[data-widget-morph-active="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card *,
+html[data-widget-morph-active="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card::before,
+html[data-widget-morph-active="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-html[data-widget-morph-active="true"] #root > .quota-card > :not(.aurora) {
+html[data-widget-morph-active="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card > :not(.aurora) {
   transition: none !important;
 }
-html[data-widget-morph-active="true"][data-widget-collapsing="true"] #root > .quota-card > :not(.aurora) {
+html[data-widget-morph-active="true"][data-widget-collapsing="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card > :not(.aurora) {
   opacity: 1;
 }
 html[data-widget-morph-active="true"] .aurora,
@@ -4121,18 +4121,18 @@ textarea {
 
 /* Keep the mode switch visible when the open window runs out of room below it. */
 .codex-focus-body { display: flow-root; }
-#root > .codex-focus-card:not(.quota-card--overlay-open) {
+:is(#root, #root > .capsule-pet-preview) > .codex-focus-card:not(.quota-card--overlay-open) {
   display: flex;
   flex-direction: column;
   max-height: calc(100% - (var(--edge-safe-inset) * 2));
 }
-#root > .codex-focus-card:not(.quota-card--overlay-open) .codex-focus-content {
+:is(#root, #root > .capsule-pet-preview) > .codex-focus-card:not(.quota-card--overlay-open) .codex-focus-content {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
-#root > .codex-focus-card:not(.quota-card--overlay-open) .codex-focus-header { flex: none; }
-#root > .codex-focus-card:not(.quota-card--overlay-open) .codex-focus-scroll {
+:is(#root, #root > .capsule-pet-preview) > .codex-focus-card:not(.quota-card--overlay-open) .codex-focus-header { flex: none; }
+:is(#root, #root > .capsule-pet-preview) > .codex-focus-card:not(.quota-card--overlay-open) .codex-focus-scroll {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -5042,4 +5042,224 @@ textarea {
   .quota-card--compact-capsule.quota-orb[data-capsule-glass]:active::before {
     filter: brightness(1.22);
   }
+}
+
+/* The pets sit outside the clipping and drag surface of the capsule. */
+.capsule-pet-preview {
+  display: grid;
+  justify-items: center;
+}
+
+.capsule-pet-preview--compact {
+  width: max-content;
+  max-width: 100%;
+}
+
+#root > .capsule-pet-preview--expanded {
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.capsule-pet-preview > .quota-orb {
+  width: var(--capsule-logical-width);
+  height: var(--capsule-logical-height);
+}
+
+.browser-widget-frame:has(.capsule-pet-preview--compact) {
+  width: max-content;
+  height: auto;
+}
+
+.task-pet-preview {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  gap: var(--pet-gap);
+  height: calc(var(--pet-overhang) + var(--edge-safe-inset));
+  margin-bottom: calc(-1 * var(--edge-safe-inset));
+}
+
+.capsule-pet-preview:has(.capsule-tile--row-top.capsule-tile--col-left) .task-pet-preview {
+  justify-self: start;
+  margin-left: var(--edge-safe-inset);
+}
+
+.capsule-pet-preview:has(.capsule-tile--row-top.capsule-tile--col-right) .task-pet-preview {
+  justify-self: end;
+  margin-right: var(--edge-safe-inset);
+}
+
+.task-pet-preview .task-pet {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  width: var(--pet-width);
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.task-pet-preview button { cursor: pointer; }
+
+.task-pet-preview .task-pet::before {
+  content: "";
+  position: absolute;
+  inset: auto 7px 1px;
+  height: 3px;
+  background: rgb(160 166 186 / 42%);
+}
+
+.task-pet-body { position: relative; }
+
+.task-pet-sprite {
+  display: block;
+  width: 45px;
+  height: 33px;
+  background: var(--pet-sprites) 0 0 / 405px 33px no-repeat;
+  image-rendering: pixelated;
+}
+.task-pet[data-pet="codex"] {
+  --pet-sprites: url("/pet-preview/codex-motion.png");
+  --pet-bubble: #e3efff;
+  --pet-ink: #31547a;
+  --pet-stride: 940ms;
+  --pet-idle-offset: -2.7s;
+}
+.task-pet[data-pet="claude"] {
+  --pet-sprites: url("/pet-preview/claude-motion.png");
+  --pet-bubble: #ffe4ce;
+  --pet-ink: #874329;
+  --pet-stride: 690ms;
+  --pet-idle-offset: -.3s;
+}
+.task-pet[data-pet="gemini"] {
+  --pet-sprites: url("/pet-preview/gemini-motion.png");
+  --pet-bubble: #ece5ff;
+  --pet-ink: #614790;
+  --pet-stride: 1120ms;
+  --pet-idle-offset: -1.4s;
+}
+
+.task-pet-count,
+.task-pet-sleep,
+.task-pet-spark,
+.task-pet-wait {
+  position: absolute;
+  pointer-events: none;
+  font-family: ui-rounded, system-ui, sans-serif;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.task-pet-count {
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding-inline: 3px;
+  box-sizing: border-box;
+  border: 1px solid #fff9;
+  border-radius: 99px;
+  background: var(--pet-bubble);
+  color: var(--pet-ink);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 2px #16294238;
+}
+
+.task-pet-sleep, .task-pet-spark, .task-pet-wait {
+  top: 5px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--pet-bubble);
+  color: var(--pet-ink);
+  font-size: 10px;
+}
+
+.task-pet-sleep { animation: task-pet-doze 3.4s ease-in-out infinite; }
+.task-pet-spark { animation: task-pet-sparkle 960ms ease-out both; }
+.task-pet[data-state="running"] .task-pet-sprite {
+  animation: task-pet-step var(--pet-stride) steps(1, end) infinite;
+}
+.task-pet[data-state="unknown"] .task-pet-sprite {
+  animation: task-pet-idle 4.8s steps(1, end) var(--pet-idle-offset) infinite;
+}
+.task-pet[data-state="sleeping"] .task-pet-sprite {
+  animation: task-pet-breathe 3.4s steps(1, end) infinite;
+}
+.task-pet[data-state="sleeping"]::before { transform: scaleX(1.1); }
+.task-pet[data-state="complete"] .task-pet-sprite {
+  animation: task-pet-cheer 960ms steps(1, end) both;
+}
+.task-pet[data-state="complete"] .task-pet-body { animation: task-pet-hop 960ms both; }
+.task-pet[data-state="complete"]::before { animation: task-pet-hop-shadow 960ms both; }
+
+@keyframes task-pet-step {
+  0%, 32%, 66%, 100% { background-position-x: 0; }
+  13%, 82% { background-position-x: -45px; }
+  48% { background-position-x: -90px; }
+}
+@keyframes task-pet-idle {
+  0%, 25%, 40%, 65%, 100% { background-position-x: 0; }
+  21%, 59% { background-position-x: -135px; }
+  34% { background-position-x: -45px; }
+  54% { background-position-x: -90px; }
+}
+@keyframes task-pet-breathe {
+  0%, 69%, 100% { background-position-x: -180px; }
+  34% { background-position-x: -225px; }
+}
+@keyframes task-pet-doze {
+  0% { transform: translate(-1px, 3px) scale(.8); opacity: 0; }
+  34% { opacity: .95; }
+  79%, 100% { transform: translate(4px, -5px); opacity: 0; }
+}
+@keyframes task-pet-cheer {
+  0% { background-position-x: 0; }
+  10%, 57% { background-position-x: -270px; }
+  18%, 67% { background-position-x: -315px; }
+  77%, 100% { background-position-x: -360px; }
+}
+@keyframes task-pet-hop {
+  0%, 18%, 67% { transform: translateY(0); animation-timing-function: cubic-bezier(.16, .62, .41, 1); }
+  37% { transform: translateY(-11px); animation-timing-function: cubic-bezier(.55, .05, .85, .48); }
+  57%, 77%, 100% { transform: translateY(0); }
+  72% { transform: translateY(-3px); }
+}
+@keyframes task-pet-hop-shadow {
+  0%, 18%, 57%, 77%, 100% { transform: scaleX(1); opacity: 1; }
+  37% { transform: scaleX(.6); opacity: .55; }
+  72% { transform: scaleX(.8); opacity: .8; }
+}
+@keyframes task-pet-sparkle {
+  0%, 18% { opacity: 0; transform: translate(0, 3px) scale(.7); }
+  34%, 57% { opacity: 1; transform: translate(3px, -4px) scale(1); }
+  100% { opacity: 0; transform: translate(6px, -7px) scale(.8); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-pet:not([data-state="complete"]):is(:hover, :focus-visible) .task-pet-body {
+    animation: task-pet-greet 640ms steps(2, end);
+  }
+}
+
+@keyframes task-pet-greet {
+  0%, 47%, 100% { transform: translateY(0); }
+  24% { transform: translateY(-5px) rotate(-5deg); }
+  68% { transform: translateY(-3px) rotate(4deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-pet-preview .task-pet :is(.task-pet-body, .task-pet-sprite),
+  .task-pet-preview .task-pet::before,
+  .task-pet-sleep, .task-pet-spark { animation: none; }
+  .task-pet[data-state="sleeping"] .task-pet-sprite { background-position-x: -180px; }
+  .task-pet[data-state="complete"] .task-pet-sprite { background-position-x: -360px; }
 }
