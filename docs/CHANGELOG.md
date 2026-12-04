@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 - 2026-12-03
+
+- Update patched WebSocket dependencies for release checks
+- Add desktop task pets and improve provider usage displays
+
 ## 1.0.3 - 2026-12-01
 
 - Improve cloud sync for large snapshots with compressed responses and a longer transfer timeout.

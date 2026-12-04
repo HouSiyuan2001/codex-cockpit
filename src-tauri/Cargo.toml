@@ -1,6 +1,6 @@
 [package]
 name = "quota-float"
-version = "1.0.3"
+version = "1.1.0"
 description = "A lightweight floating coding-assistant quota monitor"
 authors = ["Quota Float contributors"]
 license = "MIT"
