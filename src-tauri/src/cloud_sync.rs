@@ -623,12 +623,12 @@ pub(crate) async fn publish_claude_quota(
     cfg: &CloudConfig,
     token: &str,
 ) -> Result<(), String> {
+    if !cfg.enabled || !crate::load_preferences(&data.join("preferences.json")).claude_enabled {
+        return Ok(());
+    }
     let Some(snapshot) = crate::claude_quota_sync::latest(data) else {
         return Ok(());
     };
-    if !cfg.enabled {
-        return Ok(());
-    }
     let payload = serde_json::to_value(snapshot).map_err(|_| "snapshot_invalid")?;
     request(
         &cfg.endpoint,
@@ -766,12 +766,6 @@ pub async fn pull(data: &Path, cfg: &CloudConfig, token: &str) -> Result<bool, S
     synchronize_settings(data, cfg, token).await?;
     refresh_members(data, cfg, token).await?;
     Ok(result["providerUsageVersion"] == 1)
-}
-
-pub async fn pull_in_background(data: &Path) -> Result<(), String> {
-    let cfg = config(data)?.ok_or("cloud_not_connected")?;
-    let token = read_token(&cfg, false)?;
-    pull(data, &cfg, &token).await.map(|_| ())
 }
 
 async fn refresh_members(data: &Path, cfg: &CloudConfig, token: &str) -> Result<(), String> {

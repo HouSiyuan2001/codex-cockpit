@@ -61,7 +61,7 @@ describe("Gemini quota view mapping", () => {
     expect(view.sharedWeekly).toEqual({ remaining: 64, resetsAt: "2026-11-30T08:00:00Z", awaitingRefresh: false });
   });
 
-  it("keeps the reported quota when Antigravity uses the Unix epoch for an unknown reset", () => {
+  it("hides a placeholder window and preserves a measured window in the same pool", () => {
     const quota = sampleQuota();
     const view = buildGeminiCockpitView({
       ...quota,
@@ -70,7 +70,8 @@ describe("Gemini quota view mapping", () => {
         weekly: quota.claudeGpt?.weekly ?? null,
       },
     }, now);
-    expect(view.sharedFiveHour).toEqual({ remaining: 100, resetsAt: null, awaitingRefresh: false });
+    expect(view.sharedFiveHour).toEqual({ remaining: null, resetsAt: null, awaitingRefresh: false, placeholderReset: true });
+    expect(view.sharedWeekly.remaining).toBe(64);
   });
 
   it("marks elapsed windows awaiting refresh and clears figures when unavailable or signed out", () => {

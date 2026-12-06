@@ -41,6 +41,7 @@ pub struct SyncRuntime {
     pub last_success_at: Option<String>,
     pub last_collected_at: Option<String>,
     pub last_error: Option<String>,
+    pub claude_quota_error: Option<String>,
     pub last_commit: Option<String>,
     pub collector_status: Option<String>,
 }
@@ -423,14 +424,11 @@ async fn sync_usage(app: tauri::AppHandle, interactive: bool) -> Result<SyncStat
     let outcome: Result<(String, String, String), String> = async {
         let cloud_config = crate::cloud_sync::config(&data)?;
         let cloud = if let Some(cfg) = cloud_config {
-            let credential_scope = cfg.clone();
-            let token = tauri::async_runtime::spawn_blocking(move || {
-                crate::cloud_sync::read_token(&credential_scope, interactive)
-            })
-            .await
-            .map_err(|_| "cloud_keychain_unavailable")??;
-            // Older sync servers can still exchange normal usage without this endpoint.
-            let _ = crate::cloud_sync::publish_claude_quota(&data, &cfg, &token).await;
+            let token = cloud_token(cfg.clone(), interactive).await?;
+            // Keep the optional quota upload separate from the usage result.
+            state.claude_quota_error = crate::cloud_sync::publish_claude_quota(&data, &cfg, &token)
+                .await
+                .err();
             let _ = crate::cloud_sync::publish_gemini_quota(&data, &cfg, &token).await;
             let provider_usage = crate::cloud_sync::pull(&data, &cfg, &token).await?;
             Some((cfg, token, provider_usage))
@@ -550,6 +548,30 @@ async fn sync_usage(app: tauri::AppHandle, interactive: bool) -> Result<SyncStat
     record(&data, &state)?;
     status(&data, &home)
 }
+async fn cloud_token(
+    cfg: crate::cloud_sync::CloudConfig,
+    interactive: bool,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::cloud_sync::read_token(&cfg, interactive))
+        .await
+        .map_err(|_| "cloud_keychain_unavailable")?
+}
+
+async fn sync_cloud_peers(data: &Path, cfg: crate::cloud_sync::CloudConfig) -> Result<(), String> {
+    let token = cloud_token(cfg.clone(), false).await?;
+    let (quota, pull) = tokio::join!(
+        crate::cloud_sync::publish_claude_quota(data, &cfg, &token),
+        crate::cloud_sync::pull(data, &cfg, &token),
+    );
+    let mut state = runtime(data);
+    let quota_error = quota.err();
+    if state.claude_quota_error != quota_error {
+        state.claude_quota_error = quota_error;
+        record(data, &state)?;
+    }
+    pull.map(|_| ())
+}
+
 pub fn start(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut last_peer_attempt: Option<std::time::Instant> = None;
@@ -580,13 +602,10 @@ pub fn start(app: tauri::AppHandle) {
                 }
             }
             tokio::time::sleep(local_interval.min(Duration::from_secs(15))).await;
-            if !matches!(crate::cloud_sync::config(&data), Ok(Some(_))) {
-                continue;
-            }
-            let Ok(Some(settings)) = settings_at(&data) else {
+            let Ok(Some(cfg)) = crate::cloud_sync::config(&data) else {
                 continue;
             };
-            if !settings.enabled {
+            if !cfg.enabled {
                 continue;
             }
             let state = runtime(&data);
@@ -596,15 +615,16 @@ pub fn start(app: tauri::AppHandle) {
                 .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
                 .is_none_or(|t| {
                     (Utc::now() - t.with_timezone(&Utc)).num_seconds()
-                        >= settings.interval_seconds as i64
+                        >= cfg.interval_seconds as i64
                 });
             if due {
                 let _ = sync_usage(app.clone(), false).await;
                 last_peer_attempt = Some(std::time::Instant::now());
             } else if last_peer_attempt.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
-                // Peer downloads do not require a fresh local collection/upload.
+                // Quota changes and peer downloads run on the minute cadence,
+                // independently of full usage collection and upload.
                 if let Ok(_guard) = RUN_LOCK.try_lock() {
-                    let _ = crate::cloud_sync::pull_in_background(&data).await;
+                    let _ = sync_cloud_peers(&data, cfg).await;
                     last_peer_attempt = Some(std::time::Instant::now());
                 }
             }

@@ -93,3 +93,15 @@ it('retains an existing connection with automatic sync and task sharing explicit
  expect(api.invoke.mock.calls.every(([command])=>command==='get_cloud_sync_status')).toBe(true);
  expect(api.sync).not.toHaveBeenCalled();
 });
+
+it.each([
+ {lastError:'cloud_keychain_unavailable',claudeQuotaError:null,heading:'Team · 同步失败，可重试',hint:'系统凭据暂不可用'},
+ {lastError:null,claudeQuotaError:'cloud_request_failed',heading:'Team · 已连接',hint:'Claude 额度上传失败'},
+])('shows $hint separately from general connection status',async({lastError,claudeQuotaError,heading,hint})=>{
+ api.invoke.mockResolvedValue({config:{endpoint:'https://example.workers.dev',deviceId:'mac',spaceName:'Team',role:'member',enabled:true,shareTaskDetails:false,intervalSeconds:300},members:[]});
+ api.status.mockResolvedValue({phase:lastError?'error':'idle',lastError,claudeQuotaError});
+ render(<CloudSyncSettings usage={null} zh onSynced={vi.fn()}/>);
+ await screen.findByText(heading);
+ expect(screen.getByRole('status')).toHaveTextContent(hint);
+ expect(api.sync).not.toHaveBeenCalled();
+});

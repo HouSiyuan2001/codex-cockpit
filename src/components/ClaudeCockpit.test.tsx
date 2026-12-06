@@ -113,6 +113,8 @@ it.each(["claude", "ai"] as const)("displays synced Claude quotas in %s mode wit
   const weekly = screen.getByRole("group", { name: mode === "claude" ? "本周剩余 58%" : "Claude 58%" });
   const fiveHour = mode === "claude" ? screen.getByRole("group", { name: "5h 已用 28%" }) : weekly;
   expect(fiveHour).toHaveTextContent("5h 重置 2小时30分");
+  expect(fiveHour.querySelector(mode === "claude" ? ".codex-ring-progress" : ".codex-ring-progress--five-hour"))
+    .toHaveAttribute("stroke-dasharray", mode === "claude" ? "28 72" : "72 28");
   const icon = screen.getByRole("button", { name: "未找到 Claude Code 登录" });
   expect(icon).toHaveTextContent(/^$/);
   expect(icon).toHaveAccessibleDescription(/同步自 Work Mac/);

@@ -8,6 +8,7 @@ export interface GeminiWindowView {
   remaining: number | null;
   resetsAt: string | null;
   awaitingRefresh: boolean;
+  placeholderReset?: true;
 }
 
 export interface GeminiCockpitView {
@@ -30,8 +31,9 @@ const EMPTY_WINDOW: GeminiWindowView = {
 function buildWindowView(window: GeminiQuotaWindow | null | undefined, readable: boolean, now: Date): GeminiWindowView {
   if (!readable || !window || !Number.isFinite(window.remainingPercent)) return EMPTY_WINDOW;
   const resetMs = Date.parse(window.resetsAt ?? "");
-  // Antigravity can report the Unix epoch as a placeholder for an unknown reset.
-  const knownReset = Number.isFinite(resetMs) && resetMs !== 0;
+  // An epoch placeholder can come with a default 100% rather than a measured quota.
+  const knownReset = Number.isFinite(resetMs);
+  if (knownReset && resetMs <= 0) return { ...EMPTY_WINDOW, placeholderReset: true };
   if (knownReset && resetMs <= now.getTime()) {
     return {
       remaining: null,

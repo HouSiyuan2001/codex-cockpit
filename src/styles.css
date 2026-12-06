@@ -5124,21 +5124,18 @@ textarea {
   --pet-bubble: #e3efff;
   --pet-ink: #31547a;
   --pet-stride: 940ms;
-  --pet-idle-offset: -2.7s;
 }
 .task-pet[data-pet="claude"] {
   --pet-sprites: url("/pet-preview/claude-motion.png");
   --pet-bubble: #ffe4ce;
   --pet-ink: #874329;
   --pet-stride: 690ms;
-  --pet-idle-offset: -.3s;
 }
 .task-pet[data-pet="gemini"] {
   --pet-sprites: url("/pet-preview/gemini-motion.png");
   --pet-bubble: #ece5ff;
   --pet-ink: #614790;
   --pet-stride: 1120ms;
-  --pet-idle-offset: -1.4s;
 }
 
 .task-pet-count,
@@ -5190,7 +5187,7 @@ textarea {
   animation: task-pet-step var(--pet-stride) steps(1, end) infinite;
 }
 .task-pet[data-state="unknown"] .task-pet-sprite {
-  animation: task-pet-idle 4.8s steps(1, end) var(--pet-idle-offset) infinite;
+  opacity: .65;
 }
 .task-pet[data-state="sleeping"] .task-pet-sprite {
   animation: task-pet-breathe 3.4s steps(1, end) infinite;
@@ -5206,12 +5203,6 @@ textarea {
   0%, 32%, 66%, 100% { background-position-x: 0; }
   13%, 82% { background-position-x: -45px; }
   48% { background-position-x: -90px; }
-}
-@keyframes task-pet-idle {
-  0%, 25%, 40%, 65%, 100% { background-position-x: 0; }
-  21%, 59% { background-position-x: -135px; }
-  34% { background-position-x: -45px; }
-  54% { background-position-x: -90px; }
 }
 @keyframes task-pet-breathe {
   0%, 69%, 100% { background-position-x: -180px; }
@@ -5245,7 +5236,7 @@ textarea {
   100% { opacity: 0; transform: translate(6px, -7px) scale(.8); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .task-pet:not([data-state="complete"]):is(:hover, :focus-visible) .task-pet-body {
+  .task-pet:not([data-state="complete"], [data-state="unknown"]):is(:hover, :focus-visible) .task-pet-body {
     animation: task-pet-greet 640ms steps(2, end);
   }
 }

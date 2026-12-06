@@ -70,6 +70,8 @@ export function CloudSyncSettings({ usage, zh, onSynced }: { usage: TokeiUsage |
       </div>
       {invite && <label className="cloud-invite">{zh ? "邀请码（24小时有效，仅可使用一次）" : "Invitation (24 hours, single use)"}<input readOnly value={invite} aria-label={zh ? "新邀请码" : "New invitation"} /></label>}
       <p className="usage-note">{zh ? "最近同步" : "Last synced"}: {when(runtime?.lastSuccessAt, zh)}</p>
+      {failure === "cloud_keychain_unavailable" && <p role="status" className="usage-note">{zh ? "系统凭据暂不可用。点「立即同步」，按系统提示授权后再试。" : "System credentials are unavailable. Select Sync now and authorize access if prompted."}</p>}
+      {!failure && runtime?.claudeQuotaError && <p role="status" className="usage-note">{zh ? "Claude 额度上传失败，将在下次同步时重试。" : "Claude quota upload failed and will retry on the next sync."}</p>}
       {/collector_(timeout|busy)/.test(runtime?.lastError ?? "") && <p role="status" className="usage-note">{zh ? "本机用量采集繁忙或超时，稍后自动重试；云端已接收的数据仍保留。" : "Local collection is busy or timed out and will retry; downloaded cloud data is retained."}</p>}
     </> : <>
       <p className="usage-note">{zh ? "使用你信任的自建服务。连接后默认自动同步用量和任务明细（名称、标识、每日用量），服务器管理员和空间成员可见。可取消下方共享选项；不会上传对话正文、项目路径或模型账号密钥。" : "Use a server you trust. Connecting enables automatic usage and task-detail sync (titles, IDs and daily usage), visible to the operator and space members. Uncheck sharing below to opt out. Conversation bodies, project paths and provider credentials are not uploaded."}</p>
@@ -101,7 +103,7 @@ export function CloudSyncSettings({ usage, zh, onSynced }: { usage: TokeiUsage |
     <details className="cloud-sync-details"><summary>{zh ? "高级设置与设备详情" : "Advanced settings and devices"}</summary>
     {connected && <>
       <p className="usage-note cloud-endpoint">Cloudflare · {connected.endpoint}</p>
-      <p className="usage-note">{zh ? "自动同步：每分钟接收，每5分钟上传。" : "Automatic sync: download every minute, upload every 5 minutes."}</p>
+      <p className="usage-note">{zh ? "自动同步每分钟接收数据并上传 Claude 额度，每 5 分钟上传用量。" : "Automatic sync downloads data and uploads Claude quota every minute and uploads usage every 5 minutes."}</p>
       <p className="usage-note">{zh ? "成员与设备归属可在任一已加入设备修改，保存后同步。" : "Edit member and device assignments on any joined device; changes sync after saving."}</p>
       {connected.role === "owner" && <details>
         <summary>{zh ? "设备访问权限" : "Device access"}</summary>

@@ -160,11 +160,23 @@ test("Claude quota snapshots are latest-only, device-bound and confined to the s
   const settings = { schemaVersion: 2, groups, pricing: { models: { "gpt-test": { in: 1, out: 1, cache_read: 1 } }, aliases: {} } };
   assert.equal((await api("/v2/settings", owner.token, { expectedRevision: 0, value: settings })).status, 200);
   const route = "/v2/claude-quota";
-  const quota = { observedAt: new Date().toISOString(), fiveHour: { usedPercent: 28, resetsAt: null }, sevenDay: { usedPercent: 42, resetsAt: null } };
+  const now = Date.now();
+  const previousQuota = {
+    observedAt: new Date(now - 10_000).toISOString(),
+    fiveHour: { usedPercent: 85, resetsAt: new Date(now - 2_000).toISOString() },
+    sevenDay: { usedPercent: 41, resetsAt: new Date(now + 86_400_000).toISOString() },
+  };
+  const quota = {
+    observedAt: new Date(now).toISOString(),
+    fiveHour: { usedPercent: 0, resetsAt: new Date(now + 18_000_000).toISOString() },
+    sevenDay: { usedPercent: 42, resetsAt: previousQuota.sevenDay.resetsAt },
+  };
   assert.equal((await api(route, owner.token, { ...quota, deviceId: "pc" })).status, 400);
   assert.equal((await api(route, owner.token, { ...quota, fiveHour: { ...quota.fiveHour, token: "fixture" } })).status, 400);
+  assert.equal((await api(route, owner.token, previousQuota)).status, 200);
+  assert.deepEqual((await api(route, peer.token)).snapshots, [{ deviceId: "mac", deviceName: "Mac", quota: previousQuota }]);
   assert.equal((await api(route, owner.token, quota)).status, 200);
-  await api(route, owner.token, { ...quota, observedAt: new Date(Date.now() - 10_000).toISOString(), sevenDay: null });
+  await api(route, owner.token, previousQuota);
   assert.deepEqual((await api(route, peer.token)).snapshots, [{ deviceId: "mac", deviceName: "Mac", quota }]);
   assert.deepEqual((await api(route, owner.token)).snapshots, []);
   const geminiRoute = "/v2/gemini-quota";

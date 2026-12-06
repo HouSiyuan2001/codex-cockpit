@@ -58,13 +58,32 @@ describe("Claude quota view", () => {
     expect(elapsed.weeklyRemaining).toBe(42.8);
   });
 
-  it("drops stale weekly figures after their reset", () => {
+  it.each(["ok", "stale"] as const)("drops %s weekly figures after their reset", (status) => {
     const view = buildClaudeCockpitView(quota({
-      status: "stale", sevenDay: { usedPercent: 42, resetsAt: now.toISOString() },
+      status, sevenDay: { usedPercent: 42, resetsAt: now.toISOString() },
     }), now);
     expect(view.weeklyRemaining).toBeNull();
-    expect(view.weeklyResetsAt).toBeNull();
+    expect(view.weeklyResetsAt).toBe(now.toISOString());
     expect(view.fiveHourUsed).toBe(38);
+  });
+
+  it("prefers a newer coherent shared snapshot over a stale local cache", () => {
+    const current = quota({ fiveHour: { usedPercent: 0, resetsAt: null } });
+    const shared = { deviceId: "source", deviceName: "Mac", quota: {
+      observedAt: now.toISOString(), fiveHour: current.fiveHour, sevenDay: current.sevenDay,
+    } };
+    const staleLocal = quota({
+      status: "stale",
+      fiveHour: null,
+      sevenDay: { usedPercent: 0, resetsAt: current.sevenDay!.resetsAt },
+      observedAt: "2026-11-10T11:50:00Z",
+    });
+    const actual = buildClaudeCockpitView(staleLocal, now, shared);
+    expect(actual).toMatchObject({ usingSharedQuota: true, weeklyRemaining: 42.8, fiveHourUsed: 0 });
+    expect(buildClaudeCockpitView({ ...staleLocal, observedAt: now.toISOString() }, now, shared)).toMatchObject({
+      usingSharedQuota: false, weeklyRemaining: 100, fiveHourUsed: null,
+    });
+    expect(buildClaudeCockpitView({ ...staleLocal, status: "ok" }, now, shared).usingSharedQuota).toBe(false);
   });
 
   it("uses synced quota only as a fallback and drops synced figures after their reset", () => {
@@ -76,7 +95,7 @@ describe("Claude quota view", () => {
     expect(buildClaudeCockpitView(quota(), now, shared).weeklyRemaining).toBe(42.8);
     const fallback = buildClaudeCockpitView(quota({ status: "signed_out" }), now, shared);
     expect(fallback).toMatchObject({
-      weeklyRemaining: null, weeklyResetsAt: null, fiveHourUsed: null, fiveHourAwaitingRefresh: true,
+      weeklyRemaining: null, weeklyResetsAt: now.toISOString(), fiveHourUsed: null, fiveHourAwaitingRefresh: true,
     });
   });
 });

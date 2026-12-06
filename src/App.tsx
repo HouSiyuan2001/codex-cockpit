@@ -4,7 +4,7 @@ import { setAppIconTheme } from "./lib/appIcon";
 import { useSharedDailyPlan } from "./hooks/useSharedDailyPlan";
 import { useClaudeQuota, useLocalProviderUsage, useSharedClaudeQuota } from "./hooks/useClaudeUsage";
 import { useGeminiQuota } from "./hooks/useGeminiQuota";
-import { buildClaudeCockpitView } from "./lib/claudeCockpit";
+import { buildClaudeCockpitView, mayUseSharedClaudeQuota } from "./lib/claudeCockpit";
 import { buildGeminiCockpitView, effectiveCockpitMode, enabledProviderFlags, geminiFiveHourUsedPercent, resolveCapsuleLayout } from "./lib/geminiCockpit";
 import { allocateSharedPlan, sharedRecommendation } from "./lib/sharedDailyPlan";
 import { closeControlCenterWindow, loginClaudeCode } from "./lib/bridge";
@@ -156,9 +156,13 @@ export default function App() {
   const geminiActive = startupReady && providerFlags.gemini;
   const { refresh: refreshClaudeUsage } = useLocalProviderUsage(claudeActive && (activeCockpitMode === "claude" || activeCockpitMode === "ai" || controlOpen));
   const { quota: claudeQuota, refresh: refreshClaudeQuota } = useClaudeQuota(claudeActive);
-  const claudeShared = useSharedClaudeQuota(claudeActive &&
-    (claudeQuota?.status === "signed_out" || claudeQuota?.status === "unavailable"));
+  const claudeShared = useSharedClaudeQuota(claudeActive && mayUseSharedClaudeQuota(claudeQuota));
   const refreshSharedClaudeQuota = claudeShared.refresh;
+  const refreshUsageAndSharedClaude = useCallback(() => {
+    refreshSharedClaudeQuota();
+    return refreshComfortUsage();
+  }, [refreshComfortUsage, refreshSharedClaudeQuota]);
+  const claudeView = useMemo(() => buildClaudeCockpitView(claudeQuota, planningNow, claudeShared.snapshot), [claudeQuota, planningNow, claudeShared.snapshot]);
   const { quota: geminiQuota, refresh: refreshGeminiQuota } = useGeminiQuota(geminiActive);
   const handleClaudeLogin = useCallback(async () => {
     setClaudeLogin({ pending: true, error: null });
@@ -170,8 +174,9 @@ export default function App() {
       setClaudeLogin({ pending: false, error: String(error) });
     }
   }, [refreshClaudeQuota]);
-  const claudeFiveHourResetAt = claudeShared.snapshot?.quota.fiveHour?.resetsAt ?? claudeQuota?.fiveHour?.resetsAt;
-  const claudeWeeklyResetAt = claudeShared.snapshot?.quota.sevenDay?.resetsAt ?? claudeQuota?.sevenDay?.resetsAt;
+  const claudeQuotaSource = claudeView.usingSharedQuota ? claudeShared.snapshot?.quota : claudeQuota;
+  const claudeFiveHourResetAt = claudeQuotaSource?.fiveHour?.resetsAt;
+  const claudeWeeklyResetAt = claudeQuotaSource?.sevenDay?.resetsAt;
   const geminiFiveHourResetAt = geminiQuota?.gemini?.fiveHour?.resetsAt;
   const geminiWeeklyResetAt = geminiQuota?.gemini?.weekly?.resetsAt;
   const geminiSharedFiveHourResetAt = geminiQuota?.claudeGpt?.fiveHour?.resetsAt;
@@ -838,7 +843,6 @@ export default function App() {
     });
     return dailyUsageRatio(todayAdvice.todayUsedPercent, totalPlanBudget);
   }, [codexDailyUsage, current, dailyRecommendation, totalPlanBudget]);
-  const claudeView = useMemo(() => buildClaudeCockpitView(claudeQuota, planningNow, claudeShared.snapshot), [claudeQuota, planningNow, claudeShared.snapshot]);
   const geminiView = useMemo(() => buildGeminiCockpitView(geminiQuota, planningNow), [geminiQuota, planningNow]);
   const { codex: showCodex, claude: showClaude, gemini: showGemini } = providerFlags;
   useEffect(() => {
@@ -1516,7 +1520,7 @@ export default function App() {
           comfortSaveError={comfortSaveError ?? (comfortSyncError ? (language === "en" ? "Synced comfort records could not be read; local records are preserved." : "同步体验暂时无法读取，本地记录已保留。") : null)}
           onComfortPersonChange={handleComfortPersonChange}
           onComfortSnapshotRefresh={handleComfortSnapshotRefresh}
-          onUsageGroupsChange={refreshComfortUsage}
+          onUsageGroupsChange={refreshUsageAndSharedClaude}
           onCheckUpdate={() => checkUpdate(true, true)}
           updateBusy={["checking", "downloading", "installing"].includes(updateState.phase)}
           updateContent={<InlineUpdate state={updateState} language={language}

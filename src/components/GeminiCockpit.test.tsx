@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ControlCenter } from "./ControlCenter";
-import { QuotaCard, QuotaOrb } from "./QuotaCard";
+import { GeminiQuotaCard, QuotaCard, QuotaOrb } from "./QuotaCard";
 import { DEFAULT_WIDGET_PREFERENCES, normalizeWidgetPreferences } from "../lib/preferences";
 import { buildClaudeCockpitView } from "../lib/claudeCockpit";
 import { buildGeminiCockpitView } from "../lib/geminiCockpit";
@@ -258,6 +258,43 @@ describe("Gemini model pools", () => {
     for (const card of cards) {
       expect(within(card as HTMLElement).getAllByText("—").length).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it("distinguishes a measured full 5h allowance from an epoch placeholder in the cards and capsule", () => {
+    const placeholder = { remainingPercent: 100, resetsAt: "1970-01-01T00:00:00Z" };
+    const view = buildGeminiCockpitView({
+      ...geminiQuota,
+      gemini: {
+        fiveHour: { remainingPercent: 100, resetsAt: "2026-11-26T15:00:00Z" },
+        weekly: { remainingPercent: 19.75, resetsAt: "2026-11-29T12:00:00Z" },
+      },
+      claudeGpt: { fiveHour: placeholder, weekly: placeholder },
+    }, now);
+    const { container } = render(<>
+      <GeminiQuotaCard view={view} language="zh-CN" now={now} />
+      <QuotaOrb
+        snapshot={codex}
+        compactLayout="capsule"
+        cockpitMode="gemini"
+        codexEnabled={false}
+        geminiEnabled
+        geminiFiveHourRemaining={view.geminiFiveHour.remaining}
+        geminiWeeklyRemaining={view.geminiWeekly.remaining}
+        sharedFiveHourRemaining={view.sharedFiveHour.remaining}
+        sharedWeeklyRemaining={view.sharedWeekly.remaining}
+        onDrag={noop}
+      />
+    </>);
+    const measured = screen.getByRole("group", { name: "Gemini 20%" });
+    expect(measured).toHaveTextContent("5 小时剩余 100%");
+    const unknown = screen.getByRole("group", { name: "Gemini · Claude / GPT" });
+    expect(unknown).toHaveTextContent("周重置 未知");
+    expect(unknown).toHaveTextContent("5h 重置 未知");
+    expect(unknown).not.toHaveTextContent("100%");
+    expect(unknown.querySelector(".codex-ring-progress")).toBeNull();
+    const cells = container.querySelectorAll(".capsule-gemini-pair > .capsule-quota-readout");
+    expect(cells[0]).toHaveTextContent("0%");
+    expect(cells[1]).toHaveTextContent("—");
   });
 });
 

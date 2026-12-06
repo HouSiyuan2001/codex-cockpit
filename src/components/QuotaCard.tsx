@@ -341,7 +341,9 @@ export function GeminiQuotaCard({ view, language, now }: { view: GeminiCockpitVi
   const renderGeminiPool = (label: string, short: GeminiWindowView, week: GeminiWindowView, variant: "gemini-short" | "gemini-weekly") => {
     const hasReading = week.remaining !== null || short.remaining !== null;
     const awaiting = short.awaitingRefresh || week.awaitingRefresh;
-    const badge = awaiting || (view.quotaStatus === "stale" && hasReading) ? pendingBadge : hasReading ? undefined : "—";
+    const unknown = english ? "Unknown" : "未知";
+    const badge = awaiting || (view.quotaStatus === "stale" && hasReading) ? pendingBadge
+      : hasReading ? undefined : (week.placeholderReset || short.placeholderReset) ? unknown : "—";
     const percent = (value: number | null) => value === null ? "—" : `${number.format(value)}%`;
     return <QuotaRing
       label={label}
@@ -355,9 +357,9 @@ export function GeminiQuotaCard({ view, language, now }: { view: GeminiCockpitVi
       footer={(
         <div className="weekly-reset-footer reset-countdown-footer">
           <span>{weeklyLabel} <strong>{percent(week.remaining)}</strong></span>
-          <QuotaResetRow label={weeklyResetLabel} resetsAt={week.resetsAt} awaitingRefresh={week.awaitingRefresh} now={now} language={language} unknownLabel="—" />
+          <QuotaResetRow label={weeklyResetLabel} resetsAt={week.resetsAt} awaitingRefresh={week.awaitingRefresh} now={now} language={language} unknownLabel={week.placeholderReset ? unknown : "—"} />
           <span>{english ? "5h remaining" : "5 小时剩余"} <strong>{percent(short.remaining)}</strong></span>
-          <QuotaResetRow label={fiveHourResetLabel} resetsAt={short.resetsAt} awaitingRefresh={short.awaitingRefresh} now={now} language={language} unknownLabel="—" />
+          <QuotaResetRow label={fiveHourResetLabel} resetsAt={short.resetsAt} awaitingRefresh={short.awaitingRefresh} now={now} language={language} unknownLabel={short.placeholderReset ? unknown : "—"} />
         </div>
       )}
     />;
@@ -380,7 +382,11 @@ export function ClaudeQuotaCards({ view, language, now, connection }: {
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
   const display = (value: number | null) => value === null ? "—" : number.format(value);
   const complement = (value: number | null) => value === null ? "—" : `${number.format(100 - value)}%`;
-  const badge = (value: number | null) => value === null ? "—" : view.quotaStatus === "ok" ? undefined : english ? "STALE" : "待更新";
+  const badge = (value: number | null) => {
+    if (value === null) return "—";
+    if (view.usingSharedQuota) return english ? "SYNC" : "同步";
+    return view.quotaStatus === "ok" ? undefined : english ? "STALE" : "待更新";
+  };
   return (
     <div className="codex-focus-ring-grid">
       <QuotaRing label={english ? "Weekly remaining" : "本周剩余"} value={display(view.weeklyRemaining)}
@@ -971,10 +977,11 @@ export const QuotaCard = memo(function QuotaCard({
     const showDynamicTitle = showModeSwitch || cockpitMode !== "codex";
     const claudeDisconnected = claudeView?.quotaStatus === "signed_out" || claudeView?.quotaStatus === "unavailable";
     const showClaudeRings = claudeView !== null &&
-      (claudeDisconnected || claudeView.weeklyRemaining !== null || claudeView.fiveHourUsed !== null || claudeView.fiveHourAwaitingRefresh);
+      (claudeDisconnected || claudeView.weeklyRemaining !== null || claudeView.weeklyResetsAt !== null ||
+        claudeView.fiveHourUsed !== null || claudeView.fiveHourAwaitingRefresh);
     const pendingBadge = language === "en" ? "STALE" : "待更新";
     const english = language === "en";
-    const claudeConnection = claudeDisconnected && claudeView ? (
+    const claudeConnection = claudeView && (claudeDisconnected || claudeView.usingSharedQuota) ? (
       <ClaudeConnectionIndicator language={language} message={claudeQuotaMessage(claudeView, language)}
         shared={claudeShared} login={claudeLogin}
         onLogin={claudeView.quotaStatus === "signed_out" ? onClaudeLogin : undefined} />

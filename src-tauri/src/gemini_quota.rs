@@ -412,17 +412,22 @@ impl QuotaState {
             let Some(pool) = pool.as_ref() else {
                 return false;
             };
-            pool.weekly
-                .as_ref()
-                .is_some_and(|week| week.remaining_percent > 0.0)
-                && pool.five_hour.as_ref().is_some_and(|window| {
-                    window.remaining_percent == 100.0
-                        && window
-                            .resets_at
-                            .as_deref()
-                            .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
-                            .is_none_or(|reset| reset.timestamp() <= 0)
-                })
+            pool.weekly.as_ref().is_some_and(|week| {
+                // A placeholder for the whole pool does not establish an available subscription.
+                week.remaining_percent > 0.0
+                    && week
+                        .resets_at
+                        .as_deref()
+                        .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
+                        .is_none_or(|reset| reset.timestamp() > 0)
+            }) && pool.five_hour.as_ref().is_some_and(|window| {
+                window.remaining_percent == 100.0
+                    && window
+                        .resets_at
+                        .as_deref()
+                        .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
+                        .is_none_or(|reset| reset.timestamp() <= 0)
+            })
         })
     }
 
@@ -1010,6 +1015,13 @@ mod tests {
                 ] }
             ] } }
         });
+        let mut unsupported = payload.clone();
+        unsupported["command"]["data"]["groups"][1]["buckets"][1] = serde_json::json!({
+            "id": "3p-weekly", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"
+        });
+        let unsupported = parse_usage_command(&unsupported, now).unwrap();
+        assert_eq!(QuotaState::idle_windows(&unsupported), [false, false]);
+
         let quota = parse_usage_command(&payload, now).unwrap();
         assert!(!QuotaState::has_expired_window(&quota, now));
         let mut state = QuotaState::default();

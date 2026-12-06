@@ -19,6 +19,7 @@ function remaining(window: ClaudeQuotaWindow | null | undefined): number | null 
 export interface ClaudeCockpitView {
   quotaStatus: ClaudeQuota["status"];
   quotaMessage: string | null;
+  usingSharedQuota: boolean;
   plan: string | null;
   weeklyRemaining: number | null;
   weeklyResetsAt: string | null;
@@ -28,26 +29,36 @@ export interface ClaudeCockpitView {
   opusWeeklyRemaining: number | null;
 }
 
+export function mayUseSharedClaudeQuota(quota: ClaudeQuota | null): boolean {
+  return quota?.status === "signed_out" || quota?.status === "unavailable" || quota?.status === "stale";
+}
+
 export function buildClaudeCockpitView(quota: ClaudeQuota | null, now = new Date(), shared: SharedClaudeQuota | null = null): ClaudeCockpitView {
-  const quotaReadable = quota?.status === "ok" || quota?.status === "stale";
-  const fallback = quota?.status === "signed_out" || quota?.status === "unavailable" ? shared?.quota : null;
-  const fiveHour = quotaReadable ? quota?.fiveHour : fallback?.fiveHour;
+  const localReadable = quota?.status === "ok" || quota?.status === "stale";
+  const localObserved = Date.parse(quota?.observedAt ?? "");
+  // Keep both windows from one observation. A healthy local account takes priority.
+  const fallback = shared && mayUseSharedClaudeQuota(quota) && (
+    !localReadable || !Number.isFinite(localObserved) || Date.parse(shared.quota.observedAt) > localObserved
+  ) ? shared.quota : null;
+  const source = fallback ?? (localReadable ? quota : null);
+  const fiveHour = source?.fiveHour;
   const fiveHourAwaitingRefresh = Date.parse(fiveHour?.resetsAt ?? "") <= now.getTime();
   const fiveHourUsedPercent = fiveHourAwaitingRefresh ? undefined : fiveHour?.usedPercent;
-  const week = quotaReadable ? quota?.sevenDay : fallback?.sevenDay;
-  const weekly = quota?.status !== "ok" && Date.parse(week?.resetsAt ?? "") <= now.getTime() ? null : week;
+  const week = source?.sevenDay;
+  const weeklyRemaining = Date.parse(week?.resetsAt ?? "") <= now.getTime() ? null : remaining(week);
   return {
     quotaStatus: quota?.status ?? "loading",
     quotaMessage: quota?.message ?? null,
-    plan: quota?.plan ?? null,
-    weeklyRemaining: remaining(weekly),
-    weeklyResetsAt: weekly?.resetsAt ?? null,
+    usingSharedQuota: fallback !== null,
+    plan: fallback ? null : quota?.plan ?? null,
+    weeklyRemaining,
+    weeklyResetsAt: week?.resetsAt ?? null,
     fiveHourUsed: fiveHourUsedPercent !== undefined && Number.isFinite(fiveHourUsedPercent)
       ? Math.round(Math.max(0, Math.min(100, fiveHourUsedPercent)) * 10) / 10
       : null,
     fiveHourResetsAt: fiveHourAwaitingRefresh ? null : fiveHour?.resetsAt ?? null,
     fiveHourAwaitingRefresh,
-    opusWeeklyRemaining: quotaReadable ? remaining(quota?.sevenDayOpus) : null,
+    opusWeeklyRemaining: localReadable && !fallback ? remaining(quota?.sevenDayOpus) : null,
   };
 }
 

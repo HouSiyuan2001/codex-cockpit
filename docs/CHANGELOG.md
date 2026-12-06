@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 - 2026-12-06
+
+- Sync Claude weekly and five-hour quotas across devices.
+- Keep pets still when local task activity is unknown.
+- Show Antigravity quota as unknown when the reset time is a placeholder.
+
 ## 1.1.0 - 2026-12-03
 
 - Update patched WebSocket dependencies for release checks

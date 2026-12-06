@@ -16,6 +16,7 @@ export interface UsageSyncStatus {
   lastSuccessAt: string | null;
   lastCollectedAt: string | null;
   lastError: string | null;
+  claudeQuotaError?: string | null;
   lastCommit: string | null;
   collectorStatus: string | null;
 }

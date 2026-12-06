@@ -32,7 +32,7 @@ export function TaskPetPreview({ english, enabled, simulate, activity }: {
           : activity[id]?.running ?? null;
         let state: PetState = "unknown";
         if (simulate) state = selection[id] ?? initialState;
-        else if (activity[id]?.celebrate) state = "complete";
+        else if (activeWindows !== null && activity[id]?.celebrate) state = "complete";
         else if (activeWindows === 0) state = "sleeping";
         else if (activeWindows !== null) state = "running";
         const statusLabel = labels[english ? "en" : "zh"][state];
