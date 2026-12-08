@@ -573,6 +573,23 @@ it("keeps checking, download progress, ready and installation inside Settings", 
   expect(screen.getByRole("status", { name: "更新状态" })).toHaveTextContent("安装");
 });
 
+it("checks the update source again when an older installer is ready", async () => {
+  vi.mocked(checkForAppUpdate)
+    .mockResolvedValueOnce(availableUpdate)
+    .mockResolvedValueOnce({ ...availableUpdate, version: "1.1.1" });
+  await expandApp();
+  fireEvent.click(screen.getByRole("button", { name: "leave then open control" }));
+  fireEvent.click(screen.getByRole("button", { name: "check update" }));
+  fireEvent.click(await screen.findByRole("button", { name: copy["zh-CN"].updateDownload }));
+  await screen.findByRole("button", { name: "重启并安装" });
+
+  fireEvent.click(screen.getByRole("button", { name: "check update" }));
+  expect(await screen.findByRole("status", { name: "更新状态" })).toHaveTextContent("1.1.1");
+  expect(checkForAppUpdate).toHaveBeenCalledTimes(2);
+  expect(downloadAppUpdate).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "重启并安装" })).not.toBeInTheDocument();
+});
+
 it("keeps a failed update check and retry inside Settings", async () => {
   vi.mocked(checkForAppUpdate).mockRejectedValueOnce(new Error("synthetic network failure")).mockResolvedValueOnce(null);
   await expandApp();

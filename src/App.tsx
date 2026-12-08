@@ -436,7 +436,7 @@ export default function App() {
     if (!manual && !preferencesRef.current.automaticUpdates) return;
     if (manual) inlineUpdate.current = inSettings;
     if (["downloading", "installing"].includes(updateState.phase) ||
-        (["available", "ready"].includes(updateState.phase) && updateState.info?.channel === preferences.updateChannel)) {
+        (!manual && ["available", "ready"].includes(updateState.phase) && updateState.info?.channel === preferences.updateChannel)) {
       if (manual) {
         setDiagnosticsOpen(false);
         if (!inlineUpdate.current) setUpdateOpen(true);
