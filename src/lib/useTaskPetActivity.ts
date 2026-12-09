@@ -12,12 +12,23 @@ type Activity = {
 
 export type PetActivity = Partial<Record<PetProvider, Activity & { celebrate: boolean }>>;
 
+const EMPTY_ACTIVITY: PetActivity = {};
+const ACTIVE_POLL_MS = 750;
+const IDLE_POLL_MS = 1500;
+
+function sameActivity(previous: PetActivity, next: PetActivity): boolean {
+  return providers.every((provider) =>
+    previous[provider]?.running === next[provider]?.running
+    && previous[provider]?.completedAt === next[provider]?.completedAt
+    && previous[provider]?.celebrate === next[provider]?.celebrate);
+}
+
 export function useTaskPetActivity(enabled: boolean): PetActivity {
-  const [activity, setActivity] = useState<PetActivity>({});
+  const [activity, setActivity] = useState<PetActivity>(EMPTY_ACTIVITY);
 
   useEffect(() => {
     if (!enabled || !isTauri()) {
-      setActivity({});
+      setActivity(EMPTY_ACTIVITY);
       return;
     }
     const lastCompletion: Partial<Record<PetProvider, number>> = {};
@@ -27,6 +38,7 @@ export function useTaskPetActivity(enabled: boolean): PetActivity {
     let timer: number | undefined;
 
     async function poll() {
+      let delay = IDLE_POLL_MS;
       try {
         const snapshot = await invoke<Record<PetProvider, Activity>>("get_task_pet_activity");
         if (canceled) return;
@@ -40,14 +52,16 @@ export function useTaskPetActivity(enabled: boolean): PetActivity {
             celebrateUntil[provider] = now + 1100;
           }
           lastCompletion[provider] = Math.max(previous, completedAt);
-          next[provider] = { ...status, celebrate: (celebrateUntil[provider] ?? 0) > now };
+          const celebrate = (celebrateUntil[provider] ?? 0) > now;
+          next[provider] = { ...status, celebrate };
+          if ((status.running ?? 0) > 0 || celebrate) delay = ACTIVE_POLL_MS;
         }
         initialized = true;
-        setActivity(next);
+        setActivity(previous => sameActivity(previous, next) ? previous : next);
       } catch {
-        if (!canceled) setActivity({});
+        if (!canceled) setActivity(EMPTY_ACTIVITY);
       } finally {
-        if (!canceled) timer = window.setTimeout(poll, 750);
+        if (!canceled) timer = window.setTimeout(poll, delay);
       }
     }
     void poll();

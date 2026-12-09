@@ -473,6 +473,7 @@ struct AppState {
     preferences: Mutex<WidgetPreferences>,
     preferences_path: PathBuf,
     runtime_state_path: PathBuf,
+    runtime_state_lock: tokio::sync::Mutex<()>,
     fetch_lock: tokio::sync::Mutex<()>,
     snapshot_cache: Mutex<Option<(Instant, Vec<ProviderSnapshot>)>>,
     #[cfg(debug_assertions)]
@@ -515,6 +516,7 @@ struct AppDiagnostics {
     config_directory: String,
     preferences_backup_available: bool,
     runtime_backup_available: bool,
+    preview_metrics_enabled: bool,
 }
 
 fn apply_short_window_test_override(
@@ -786,16 +788,24 @@ fn read_json_with_backup(path: &Path) -> serde_json::Value {
 }
 
 #[tauri::command]
-fn get_runtime_state(state: State<'_, AppState>) -> serde_json::Value {
-    read_json_with_backup(&state.runtime_state_path)
+async fn get_runtime_state(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let _guard = state.runtime_state_lock.lock().await;
+    let path = state.runtime_state_path.clone();
+    tauri::async_runtime::spawn_blocking(move || read_json_with_backup(&path))
+        .await
+        .map_err(|_| "failed to read activity history".into())
 }
 
 #[tauri::command]
-fn set_runtime_state(
+async fn set_runtime_state(
     runtime_state: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    persist_json_value(&state.runtime_state_path, &runtime_state)
+    let _guard = state.runtime_state_lock.lock().await;
+    let path = state.runtime_state_path.clone();
+    tauri::async_runtime::spawn_blocking(move || persist_json_value(&path, &runtime_state))
+        .await
+        .map_err(|_| "failed to save activity history".to_string())?
 }
 
 #[tauri::command]
@@ -878,6 +888,7 @@ fn get_app_diagnostics(state: State<'_, AppState>) -> AppDiagnostics {
         config_directory,
         preferences_backup_available: state.preferences_path.with_extension("json.bak").exists(),
         runtime_backup_available: state.runtime_state_path.with_extension("json.bak").exists(),
+        preview_metrics_enabled: preview_metrics_path().is_some(),
     }
 }
 
@@ -1012,16 +1023,19 @@ async fn get_gemini_quota(
     Ok(quota)
 }
 
-#[tauri::command]
-fn report_preview_metrics(metrics: serde_json::Value, app: AppHandle) -> Result<(), String> {
+fn preview_metrics_path() -> Option<PathBuf> {
     let isolated = std::env::var_os("CODEX_COCKPIT_CONFIG_DIR")
         .map(PathBuf::from)
         .is_some_and(|path| path.is_absolute());
-    let Some(target) = isolated
+    isolated
         .then(|| std::env::var_os("CODEX_COCKPIT_PREVIEW_METRICS_PATH"))
         .flatten()
         .map(PathBuf::from)
-    else {
+}
+
+#[tauri::command]
+fn report_preview_metrics(metrics: serde_json::Value, app: AppHandle) -> Result<(), String> {
+    let Some(target) = preview_metrics_path() else {
         return Ok(());
     };
     let mut payload = metrics;
@@ -3969,6 +3983,7 @@ pub fn run() {
                 preferences: Mutex::new(preferences.clone()),
                 preferences_path,
                 runtime_state_path,
+                runtime_state_lock: tokio::sync::Mutex::new(()),
                 fetch_lock: tokio::sync::Mutex::new(()),
                 snapshot_cache: Mutex::new(None),
                 #[cfg(debug_assertions)]

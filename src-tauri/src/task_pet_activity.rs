@@ -10,6 +10,7 @@ use std::{
     sync::{Mutex, OnceLock},
     time::{Duration, SystemTime},
 };
+use tauri::Manager;
 
 const ACTIVITY_DB: &str = "task-pet-activity.sqlite";
 const ACTIVE_MS: i64 = 45 * 60 * 1000;
@@ -108,9 +109,13 @@ fn update_hook_activity(
     Ok(())
 }
 
-fn hook_activity(path: &Path, provider: &str, now: i64) -> Option<Activity> {
+fn open_hook_db(path: &Path) -> Option<Connection> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     db.busy_timeout(Duration::from_millis(500)).ok()?;
+    Some(db)
+}
+
+fn hook_activity(db: &Connection, provider: &str, now: i64) -> Option<Activity> {
     db.query_row(
         "SELECT COUNT(CASE WHEN active AND updated_at >= ?2 THEN 1 END), MAX(completed_at), COUNT(*)
          FROM activity WHERE provider = ?1",
@@ -273,24 +278,36 @@ pub(crate) async fn get_task_pet_activity(app: tauri::AppHandle) -> TaskPetActiv
     let Ok(root) = crate::app_config_dir(&app) else {
         return TaskPetActivity::default();
     };
+    let preferences = match app.state::<crate::AppState>().preferences.lock() {
+        Ok(preferences) if preferences.pets_enabled => preferences.clone(),
+        _ => return TaskPetActivity::default(),
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let preferences = crate::load_preferences(&root.join("preferences.json"));
-        if !preferences.pets_enabled {
-            return TaskPetActivity::default();
-        }
         crate::task_pet_hooks::register_enabled(&preferences);
         let now = Utc::now().timestamp_millis();
-        let codex_root = std::env::var_os("CODEX_HOME")
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
-        let db = root.join(ACTIVITY_DB);
-        TaskPetActivity {
-            codex: codex_root
+        let codex = if preferences.codex_enabled {
+            std::env::var_os("CODEX_HOME")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| dirs::home_dir().map(|home| home.join(".codex")))
                 .and_then(|root| codex_activity(&root, now))
-                .unwrap_or_default(),
-            claude: hook_activity(&db, "claude", now).unwrap_or_default(),
-            gemini: hook_activity(&db, "gemini", now).unwrap_or_default(),
+                .unwrap_or_default()
+        } else {
+            Activity::default()
+        };
+        let db = (preferences.claude_enabled || preferences.gemini_enabled)
+            .then(|| open_hook_db(&root.join(ACTIVITY_DB)))
+            .flatten();
+        let read_hook = |provider, enabled| {
+            db.as_ref()
+                .filter(|_| enabled)
+                .and_then(|db| hook_activity(db, provider, now))
+                .unwrap_or_default()
+        };
+        TaskPetActivity {
+            codex,
+            claude: read_hook("claude", preferences.claude_enabled),
+            gemini: read_hook("gemini", preferences.gemini_enabled),
         }
     })
     .await
@@ -417,18 +434,20 @@ mod tests {
         ] {
             update_hook_activity(&path, "claude", session, status, now).unwrap();
         }
-        assert_eq!(hook_activity(&path, "claude", 3).unwrap().running, Some(2));
+        let db = open_hook_db(&path).unwrap();
+        assert_eq!(hook_activity(&db, "claude", 3).unwrap().running, Some(2));
         update_hook_activity(&path, "claude", "a", Status::Complete, 4).unwrap();
         update_hook_activity(&path, "claude", "a", Status::Idle, 5).unwrap();
-        let current = hook_activity(&path, "claude", 5).unwrap();
+        let current = hook_activity(&db, "claude", 5).unwrap();
         assert_eq!(current.running, Some(1));
         assert_eq!(current.completed_at, Some(4));
         assert_eq!(
-            hook_activity(&path, "claude", ACTIVE_MS + 10)
+            hook_activity(&db, "claude", ACTIVE_MS + 10)
                 .unwrap()
                 .running,
             Some(0)
         );
+        drop(db);
         std::fs::remove_file(path).unwrap();
     }
 }

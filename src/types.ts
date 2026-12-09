@@ -494,6 +494,7 @@ export interface AppDiagnostics {
   configDirectory: string;
   preferencesBackupAvailable: boolean;
   runtimeBackupAvailable: boolean;
+  previewMetricsEnabled?: boolean;
 }
 
 export interface VolcengineDiagnostics {

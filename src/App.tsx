@@ -2,7 +2,7 @@ import { menuBarQuotas } from "./lib/menuBarQuota";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { setAppIconTheme } from "./lib/appIcon";
 import { useSharedDailyPlan } from "./hooks/useSharedDailyPlan";
-import { useClaudeQuota, useLocalProviderUsage, useSharedClaudeQuota } from "./hooks/useClaudeUsage";
+import { useClaudeQuota, useSharedClaudeQuota } from "./hooks/useClaudeUsage";
 import { useGeminiQuota } from "./hooks/useGeminiQuota";
 import { buildClaudeCockpitView, mayUseSharedClaudeQuota } from "./lib/claudeCockpit";
 import { buildGeminiCockpitView, effectiveCockpitMode, enabledProviderFlags, geminiFiveHourUsedPercent, resolveCapsuleLayout } from "./lib/geminiCockpit";
@@ -154,7 +154,6 @@ export default function App() {
   const activeCockpitMode = effectiveCockpitMode(preferences);
   const claudeActive = startupReady && providerFlags.claude;
   const geminiActive = startupReady && providerFlags.gemini;
-  const { refresh: refreshClaudeUsage } = useLocalProviderUsage(claudeActive && (activeCockpitMode === "claude" || activeCockpitMode === "ai" || controlOpen));
   const { quota: claudeQuota, refresh: refreshClaudeQuota } = useClaudeQuota(claudeActive);
   const claudeShared = useSharedClaudeQuota(claudeActive && mayUseSharedClaudeQuota(claudeQuota));
   const refreshSharedClaudeQuota = claudeShared.refresh;
@@ -517,7 +516,8 @@ export default function App() {
         detectedReset = detectRecentCodexReset(nextCodex, snapshotsRef.current.find((item) => item.provider === "codex") ?? null, now);
         setRecentCodexReset((current) => detectedReset ?? (isRecentCodexReset(current, now) ? current : null));
       }
-      const activity = recordSnapshotActivity(runtimeStateRef.current, snapshotsRef.current, values, detectedReset, preferencesRef.current.alertThreshold, now, preferencesRef.current.language, preferencesRef.current.notificationCooldownMinutes, forecast);
+      const previousRuntime = runtimeStateRef.current;
+      const activity = recordSnapshotActivity(previousRuntime, snapshotsRef.current, values, detectedReset, preferencesRef.current.alertThreshold, now, preferencesRef.current.language, preferencesRef.current.notificationCooldownMinutes, forecast);
       let nextRuntimeState = activity.state;
       const notificationPreferences = preferencesRef.current;
       if (notificationPreferences.notificationsEnabled && !isQuietHour(now.getHours(), notificationPreferences.quietHoursStart, notificationPreferences.quietHoursEnd)) {
@@ -532,13 +532,15 @@ export default function App() {
         }
       }
       if (refreshSequence.current !== sequence) return;
-      commitRuntimeState({
-        ...nextRuntimeState,
-        comfortFeedback: runtimeStateRef.current.comfortFeedback,
-        comfortPromptedDates: runtimeStateRef.current.comfortPromptedDates,
-        comfortPersonId: runtimeStateRef.current.comfortPersonId,
-        claudePlan: runtimeStateRef.current.claudePlan,
-      });
+      if (nextRuntimeState !== previousRuntime) {
+        commitRuntimeState({
+          ...nextRuntimeState,
+          comfortFeedback: runtimeStateRef.current.comfortFeedback,
+          comfortPromptedDates: runtimeStateRef.current.comfortPromptedDates,
+          comfortPersonId: runtimeStateRef.current.comfortPersonId,
+          claudePlan: runtimeStateRef.current.claudePlan,
+        });
+      }
       setSnapshots((current) => {
         const merged = mergeSnapshots(current, values);
         snapshotsRef.current = merged;
@@ -869,7 +871,7 @@ export default function App() {
   const simulatePets = import.meta.env.DEV && !isTauri()
     && new URLSearchParams(window.location.search).get("petPreview") === "1";
   const showCapsulePets = preferences.petsEnabled && capsuleDimensions !== null;
-  const petActivity = useTaskPetActivity(showCapsulePets);
+  const petActivity = useTaskPetActivity(startupReady && showCapsulePets && !controlOpen);
   const petCount = Number(showCodex) + Number(showClaude) + Number(showGemini);
   const petWidth = showCapsulePets ? petCount * PET_WIDTH + (petCount - 1) * PET_GAP : 0;
   const compactCapsuleWidth = capsuleDimensions ? Math.max(capsuleDimensions.width, petWidth) : undefined;
@@ -1059,7 +1061,7 @@ export default function App() {
     }
     if (value && !compact && hoverTargetExpanded.current) return;
     hoverTargetExpanded.current = value;
-    if (value && !usesWidgetMorph()) { refreshQuotas(); refreshClaudeUsage(); }
+    if (value && !usesWidgetMorph()) refreshQuotas();
     if (value) {
       const sequence = ++hoverSequence.current;
       widgetTransitioning.current = true;
@@ -1079,7 +1081,7 @@ export default function App() {
           setWidgetSurfaceSizing(false);
           window.dispatchEvent(new Event("resize"));
           // Keep quota/network-driven React updates out of the opening tween.
-          if (usesWidgetMorph()) { refreshQuotas(); refreshClaudeUsage(); }
+          if (usesWidgetMorph()) refreshQuotas();
           // A genuine exit during the morph still collapses after settling;
           // synthesized resize events cannot reverse a half-painted surface.
           if (usesWidgetMorph()) window.requestAnimationFrame(() => {
@@ -1127,7 +1129,7 @@ export default function App() {
           setOperationError("Widget collapse failed.");
         });
     }, usesWidgetMorph() ? 280 : 60);
-  }, [compact, compactCapsuleHeight, compactCapsuleWidth, compactLayout, controlOpen, diagnosticsOpen, refreshClaudeUsage, refreshQuotas, stayExpanded, updateOpen]);
+  }, [compact, compactCapsuleHeight, compactCapsuleWidth, compactLayout, controlOpen, diagnosticsOpen, refreshQuotas, stayExpanded, updateOpen]);
 
   const comfortPromptKey = providerFlags.codex && (activeCockpitMode === "codex" || activeCockpitMode === "ai") && comfortPrompt
     ? `${comfortPrompt.personId ?? ""}:${comfortPrompt.localDate}` : null;
@@ -1279,7 +1281,7 @@ export default function App() {
   }, [activeCockpitMode, compact, controlOpen, showCapsulePets]);
 
   useEffect(() => {
-    if (!startupReady || !current) return;
+    if (!appDiagnostics?.previewMetricsEnabled || !startupReady || !current) return;
     const timer = window.setTimeout(() => {
       const rootSurface = document.querySelector<HTMLElement>(":is(#root, #root > .capsule-pet-preview) > :is(.quota-card, .quota-orb, .quota-island)");
       if (!rootSurface) return;
@@ -1339,7 +1341,7 @@ export default function App() {
       });
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [activeCockpitMode, capsuleCorner, compact, current, geminiQuota, claudeQuota, claudeShared.snapshot, resolvedAppearance, startupReady]);
+  }, [activeCockpitMode, appDiagnostics?.previewMetricsEnabled, capsuleCorner, compact, current, geminiQuota, claudeQuota, claudeShared.snapshot, resolvedAppearance, startupReady]);
 
   if (!current) return <div className="loading-card" aria-label={t.loadingQuota}><span /><span /><span /></div>;
 

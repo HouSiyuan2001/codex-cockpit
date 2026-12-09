@@ -23,7 +23,9 @@ describe("activity timeline and notification policy", () => {
   it("deduplicates unchanged samples for thirty minutes", () => {
     const first = recordSnapshotActivity(EMPTY_RUNTIME_STATE, [], [snapshot(50)], null, 15, new Date("2026-07-19T01:00:00Z"));
     const second = recordSnapshotActivity(first.state, [snapshot(50)], [snapshot(50)], null, 15, new Date("2026-07-19T01:10:00Z"));
-    expect(second.state.history).toHaveLength(1);
+    expect(second.state).toBe(first.state);
+    const periodic = recordSnapshotActivity(second.state, [snapshot(50)], [snapshot(50)], null, 15, new Date("2026-07-19T01:31:00Z"));
+    expect(periodic.state.history).toHaveLength(2);
   });
 
   it("aggregates observed daily quota use without counting resets as consumption", () => {

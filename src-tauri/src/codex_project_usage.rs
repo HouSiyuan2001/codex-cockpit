@@ -180,6 +180,26 @@ pub struct ProjectUsageSnapshot {
     pub warnings: Vec<String>,
 }
 
+impl ProjectUsageSnapshot {
+    fn summary(&self) -> Self {
+        Self {
+            quota_history: self.quota_history.clone(),
+            device_id: self.device_id.clone(),
+            updated_at: self.updated_at.clone(),
+            status: self.status.clone(),
+            coverage: self.coverage.clone(),
+            scanned_files: self.scanned_files,
+            pricing_source: self.pricing_source.clone(),
+            pricing_updated_at: self.pricing_updated_at.clone(),
+            task_metadata_coverage: self.task_metadata_coverage.clone(),
+            projects: self.projects.clone(),
+            tasks: Vec::new(),
+            peer_tasks: Vec::new(),
+            warnings: self.warnings.clone(),
+        }
+    }
+}
+
 // Serde ignores all unlisted fields, including response_item/message/tool payloads.
 #[derive(Deserialize)]
 struct Record {
@@ -2071,12 +2091,13 @@ pub async fn get_codex_project_usage() -> Result<ProjectUsageSnapshot, String> {
 pub async fn get_codex_project_usage_with_catalog(
     app_catalog: Option<PathBuf>,
 ) -> Result<ProjectUsageSnapshot, String> {
-    get_codex_project_usage_from_source(app_catalog, None).await
+    get_codex_project_usage_from_source(app_catalog, None, true).await
 }
 
 pub async fn get_codex_project_usage_from_source(
     app_catalog: Option<PathBuf>,
     source: Option<PathBuf>,
+    include_task_details: bool,
 ) -> Result<ProjectUsageSnapshot, String> {
     static CACHE: OnceLock<Mutex<Option<CachedProjectUsage>>> = OnceLock::new();
     static INDEX: OnceLock<Mutex<Index>> = OnceLock::new();
@@ -2130,7 +2151,11 @@ pub async fn get_codex_project_usage_from_source(
                         },
                     )
             {
-                return Ok(cached.snapshot.clone());
+                return Ok(if include_task_details {
+                    cached.snapshot.clone()
+                } else {
+                    cached.snapshot.summary()
+                });
             }
         }
         let mut index = INDEX
@@ -2139,14 +2164,19 @@ pub async fn get_codex_project_usage_from_source(
             .map_err(|_| "collector_unavailable".to_owned())?;
         let result =
             collect_increment_with_catalog(&home, &codex, &mut index, app_catalog.as_deref());
+        let response = if include_task_details {
+            result.clone()
+        } else {
+            result.summary()
+        };
         *cache = Some(CachedProjectUsage {
             captured_at: Instant::now(),
             pricing_key,
             task_metadata_key,
-            snapshot: result.clone(),
+            snapshot: result,
             scan_roots,
         });
-        Ok(result)
+        Ok(response)
     })
     .await
     .map_err(|_| "collector_unavailable".to_owned())?

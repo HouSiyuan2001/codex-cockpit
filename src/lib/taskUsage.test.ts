@@ -31,6 +31,7 @@ describe("synced task usage", () => {
     expect(result.rows).toHaveLength(2);
     expect(new Set(result.rows.map(row => row.id)).size).toBe(2);
     expect(result.attributed.totalTokens).toBe(130);
+    expect(result.localAttributed.totalTokens).toBe(100);
     expect(result.rows.find(row => row.sourceDevice === "Peer")?.children).toHaveLength(1);
     expect(aggregateSyncedTaskUsage(data, settings, "mine", "today", now).attributed.totalTokens).toBe(100);
     const remote = aggregateSyncedTaskUsage(data, { groups: [{ id: "peer", name: "Peer", deviceIds: ["Peer"] }], defaultGroupId: "peer" }, "peer", "today", now);

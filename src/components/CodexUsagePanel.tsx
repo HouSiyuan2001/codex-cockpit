@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { GearSix } from "@phosphor-icons/react";
 import { isTauri } from "../lib/bridge";
 import { getProjectUsage, getTokeiUsage } from "../lib/tokeiBridge";
-import { aggregateGroupUsage, aggregateGlobalUsage, aggregateProjectUsage, aggregateTaskUsage, aggregateSyncedTaskUsage, formatTokens, metricValue, reconcileTaskUsage, type AggregatedTaskUsage, type UsageMetrics, type UsageMetric, type ProjectUsageSnapshot, type ModelUsage, type TokeiUsage } from "../lib/tokeiUsage";
+import { aggregateGroupUsage, aggregateGlobalUsage, aggregateProjectUsage, aggregateSyncedTaskUsage, formatTokens, metricValue, reconcileTaskUsage, type AggregatedTaskUsage, type UsageMetrics, type UsageMetric, type ProjectUsageSnapshot, type ModelUsage, type TokeiUsage } from "../lib/tokeiUsage";
 import { UsageChart, usageColor, usageRankColor } from "./UsageChart";
 import { modelUsageColors, UNRANKED_MODEL_COLOR } from "../lib/modelUsageColors";
 import { TaskUsageRow } from "./TaskUsageRow";
@@ -129,15 +129,14 @@ export function CodexUsagePanel({ zh, initialUsage = null, onOpenSettings = () =
   const localScopeId = global ? "global" : groupId;
   const projectRows = useMemo(() => scopedProjects && localScope ? aggregateProjectUsage(scopedProjects, localScope, localScopeId, selectedPeriod) : [], [scopedProjects, localScope, localScopeId, selectedPeriod]);
   const taskUsage = useMemo(() => scopedProjects && localScope ? aggregateSyncedTaskUsage(scopedProjects, localScope, localScopeId, selectedPeriod) : null, [scopedProjects, localScope, localScopeId, selectedPeriod]);
-  const localTaskUsage = useMemo(() => scopedProjects && localScope ? aggregateTaskUsage(scopedProjects, localScope, localScopeId, selectedPeriod) : null, [scopedProjects, localScope, localScopeId, selectedPeriod]);
   const localSummary = useMemo(() => {
     if (!projects?.deviceId || !scopedData || !taskUsage?.localIncluded) return null;
     return aggregateGroupUsage({ ...scopedData, groups: [{ id: "__local_task_device", name: "local", deviceIds: [projects.deviceId] }] }, "__local_task_device", selectedPeriod);
   }, [projects, scopedData, taskUsage, selectedPeriod]);
-  const taskReconciliation = useMemo(() => summary && localSummary && localTaskUsage ? reconcileTaskUsage(summary, localSummary, localTaskUsage.attributed) : null, [summary, localSummary, localTaskUsage]);
+  const taskReconciliation = useMemo(() => summary && localSummary && taskUsage ? reconcileTaskUsage(summary, localSummary, taskUsage.localAttributed) : null, [summary, localSummary, taskUsage]);
   // Presentation only: partial known amounts participate in ranking and the donut.
   // Keep the original task ledger above unchanged for strict reconciliation.
-  const displayTasks = taskUsage?.rows.map(task => ({ ...task, estimatedCostUsd: task.estimatedCostUsd ?? task.knownCostUsd ?? null })) ?? [];
+  const displayTasks = useMemo(() => view === "tasks" ? taskUsage?.rows.map(task => ({ ...task, estimatedCostUsd: task.estimatedCostUsd ?? task.knownCostUsd ?? null })) ?? [] : [], [taskUsage, view]);
   const includeLocal = global || Boolean(projects?.deviceId && data?.groups.find(item => item.id === groupId)?.deviceIds.includes(projects.deviceId));
   const peerReports = useMemo(() => sharedUsage.filter(peer =>
     global || data?.groups.find(group => group.id === groupId)?.deviceIds.includes(peer.deviceId),
@@ -161,7 +160,7 @@ export function CodexUsagePanel({ zh, initialUsage = null, onOpenSettings = () =
         : view === "models" ? rows.map(row => ({ ...row, id: `${provider}:${row.id}` })) : [],
     };
   }), [providerReports, selectedPeriod, view, dateRange, untitledTaskName]);
-  const userRows = all?.users.map(user => {
+  const userRows = useMemo(() => view === "users" ? all?.users.map(user => {
     if (!liveData) return user;
     const groups = liveData.groups;
     const group = groups.find(group => group.id === user.id);
@@ -172,13 +171,16 @@ export function CodexUsagePanel({ zh, initialUsage = null, onOpenSettings = () =
       const merged = combineProviderUsage(projects?.deviceId && inUser(projects.deviceId) ? report : null, peers);
       return merged?.status === "ok" ? addClaudeMetrics(row, aggregateClaudeRows(merged, selectedPeriod, "models", new Date(), dateRange).summary) : row;
     }, user);
-  });
-  const localRows = localUsage.flatMap(source => source.rows);
+  }) ?? [] : [], [all, liveData, providerSources, peerReports, projects?.deviceId, selectedPeriod, dateRange, view]);
   const historyDevices = useMemo(() => [
     ...fullDevices,
     ...providerReports.map(({ provider, report }) => claudeUsageDevice(report, false, provider)),
   ], [fullDevices, providerReports]);
-  const rows = [...localRows, ...(view === "projects" ? projectRows : view === "users" ? userRows ?? [] : view === "models" ? summary?.models ?? [] : displayTasks)].sort((a, b) => (metricValue(b, metric) ?? -1) - (metricValue(a, metric) ?? -1) || a.name.localeCompare(b.name));
+  const rows = useMemo(() => [
+    ...localUsage.flatMap(source => source.rows),
+    ...(view === "projects" ? projectRows : view === "users" ? userRows : view === "models" ? summary?.models ?? [] : displayTasks),
+  ].sort((a, b) => (metricValue(b, metric) ?? -1) - (metricValue(a, metric) ?? -1) || a.name.localeCompare(b.name)),
+  [localUsage, view, projectRows, userRows, summary?.models, displayTasks, metric]);
   const colorIds = useMemo(() => view === "users" ? (all?.users.map(user => user.id) ?? []).sort() : view === "projects" ? [...(projects?.projects.map(project => project.id) ?? [])].sort() : view === "tasks" ? [...(projects?.tasks?.map(task => task.id) ?? [])].sort() : [...new Set(data?.devices.flatMap(device => Object.values(device.daily).flatMap(day => day.models.map(model => model.id))) ?? [])].sort(), [data, projects, view, all]);
   const knownTotal = rows.reduce((sum, row) => sum + (metricValue(row, metric) ?? 0), 0);
   const taskCostIncomplete = rows.some(row => row.estimatedCostUsd === null || row.costIncomplete);

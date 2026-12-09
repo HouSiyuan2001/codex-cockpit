@@ -58,6 +58,23 @@ describe("native local usage reads", () => {
     expect(api.invoke).toHaveBeenCalledTimes(1);
   });
 
+  it("requests task-free summaries in the background and waits before reading details", async () => {
+    const { projects } = standalone();
+    let resolveSummary!: (value: ProjectUsageSnapshot) => void;
+    api.invoke.mockReturnValueOnce(new Promise<ProjectUsageSnapshot>(done => { resolveSummary = done; }));
+    const summary = getProjectUsage(true);
+    const secondSummary = getProjectUsage(true);
+    const full = getProjectUsage();
+    await vi.waitFor(() => expect(api.invoke).toHaveBeenCalledTimes(1));
+    expect(api.invoke).toHaveBeenNthCalledWith(1, "get_codex_project_usage", { summaryOnly: true });
+    const projected = { ...projects, tasks: [] };
+    resolveSummary(projected);
+    await expect(summary).resolves.toBe(projected);
+    await expect(secondSummary).resolves.toBe(projected);
+    await expect(full).resolves.toBe(projects);
+    expect(api.invoke).toHaveBeenNthCalledWith(2, "get_codex_project_usage");
+  });
+
   it("collects again after completion instead of serving an old result forever", async () => {
     const { projects } = standalone();
     expect(await getProjectUsage()).toBe(projects);

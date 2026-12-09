@@ -105,7 +105,10 @@ export function refreshDailyPaceBaselines(
       };
     }
   }
-  return next;
+  const keys = Object.keys(next);
+  return keys.length === Object.keys(current).length && keys.every(key => next[key] === current[key])
+    ? current
+    : next;
 }
 
 export function providerQuotaWindows(snapshot: ProviderSnapshot): NamedQuotaWindow[] {

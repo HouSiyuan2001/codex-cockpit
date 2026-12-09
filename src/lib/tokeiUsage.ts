@@ -179,7 +179,7 @@ export interface AggregatedTaskUsage extends UsageMetrics {
 }
 
 /** Each device is an independent ledger. Never fold lineage across devices. */
-export function aggregateSyncedTaskUsage(data: ProjectUsageSnapshot, settings: TokeiGroupSettings, groupId: string | null, period: UsagePeriod, now = new Date()): TaskUsageAggregate {
+export function aggregateSyncedTaskUsage(data: ProjectUsageSnapshot, settings: TokeiGroupSettings, groupId: string | null, period: UsagePeriod, now = new Date()): TaskUsageAggregate & { localAttributed: UsageMetrics } {
   const local = aggregateTaskUsage(data, settings, groupId, period, now);
   const rows = local.rows.map(row => ({ ...row, id: JSON.stringify([data.deviceId, row.id]) }));
   const peers = new Map<string, NonNullable<ProjectUsageSnapshot["peerTasks"]>[number]>();
@@ -194,7 +194,7 @@ export function aggregateSyncedTaskUsage(data: ProjectUsageSnapshot, settings: T
   }
   const attributed = { ...ZERO };
   for (const row of rows) addMetrics(attributed, row);
-  return { rows, attributed, localIncluded: local.localIncluded };
+  return { rows, attributed, localIncluded: local.localIncluded, localAttributed: local.attributed };
 }
 
 export interface TaskUsageAggregate {

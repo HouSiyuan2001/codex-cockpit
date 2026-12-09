@@ -400,9 +400,15 @@ export function recordSnapshotActivity(
     key: notificationKeyOverrides.get(item) ?? `${item.kind}:${item.provider ?? "app"}`,
     event: item,
   }));
+  const unchanged = additions.length === 0
+    && createdEvents.length === 0
+    && dailyPaceBaselines === current.dailyPaceBaselines
+    && lastNotifications === current.lastNotifications
+    && current.history.length <= 1000
+    && current.events.length <= 200;
 
   return {
-    state: {
+    state: unchanged ? current : {
       ...current,
       history: [...current.history, ...additions].slice(-1000),
       dailyUsage,

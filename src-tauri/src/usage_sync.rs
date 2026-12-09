@@ -264,13 +264,15 @@ pub fn get_usage_sync_status(app: tauri::AppHandle) -> Result<SyncStatus, String
 #[tauri::command]
 pub async fn get_codex_project_usage(
     app: tauri::AppHandle,
+    summary_only: Option<bool>,
 ) -> Result<codex_project_usage::ProjectUsageSnapshot, String> {
     let data = crate::app_config_dir(&app).map_err(|_| "sync_storage_unavailable")?;
     let _guard = RUN_LOCK.try_lock().map_err(|_| "collector_busy")?;
-    collect_local_usage(&data).await
+    collect_local_usage(&data, !summary_only.unwrap_or(false)).await
 }
 async fn collect_local_usage(
     data: &Path,
+    include_task_details: bool,
 ) -> Result<codex_project_usage::ProjectUsageSnapshot, String> {
     let home = dirs::home_dir().ok_or("home_unavailable")?;
     let id = crate::local_usage::device_id(data, &home)?;
@@ -279,10 +281,11 @@ async fn collect_local_usage(
     let mut result = codex_project_usage::get_codex_project_usage_from_source(
         Some(crate::cloud_sync::pricing_path(data)),
         Some(source),
+        include_task_details,
     )
     .await?;
     identify(&mut result, &id);
-    if settings_at(data).ok().flatten().is_some() {
+    if include_task_details && settings_at(data).ok().flatten().is_some() {
         result.peer_tasks = crate::task_sync::read_peers(data, &id);
     }
     // Save observed aggregates for the next launch. An absent/unreadable source
@@ -306,9 +309,11 @@ fn synced_comfort_feedback(data: &Path) -> Result<Vec<Value>, String> {
     Ok(records)
 }
 #[tauri::command]
-pub fn get_synced_comfort_feedback(app: tauri::AppHandle) -> Result<Vec<Value>, String> {
+pub async fn get_synced_comfort_feedback(app: tauri::AppHandle) -> Result<Vec<Value>, String> {
     let data = crate::app_config_dir(&app).map_err(|_| "sync_storage_unavailable")?;
-    synced_comfort_feedback(&data)
+    tauri::async_runtime::spawn_blocking(move || synced_comfort_feedback(&data))
+        .await
+        .map_err(|_| "comfort_feedback_unavailable".to_string())?
 }
 fn identify(result: &mut codex_project_usage::ProjectUsageSnapshot, id: &str) {
     result.device_id = Some(id.to_owned());
@@ -440,6 +445,7 @@ async fn sync_usage(app: tauri::AppHandle, interactive: bool) -> Result<SyncStat
             codex_project_usage::get_codex_project_usage_from_source(
                 Some(crate::cloud_sync::pricing_path(&data)),
                 Some(crate::local_usage::source_path(&data, &home)?),
+                true,
             ),
         )
         .await
@@ -584,7 +590,7 @@ pub fn start(app: tauri::AppHandle) {
             };
             if last_local_attempt.is_none_or(|t| t.elapsed() >= local_interval) {
                 if let Ok(_guard) = RUN_LOCK.try_lock() {
-                    let collected = collect_local_usage(&data).await;
+                    let collected = collect_local_usage(&data, false).await;
                     // Continue a bounded history prefix while the capsule is
                     // collapsed too. Real failures keep the normal backoff;
                     // neither upload cadence nor sync preferences are changed.
