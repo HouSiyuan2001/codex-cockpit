@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2 - 2026-12-09
+
+- Refresh the stable or beta update source during manual checks so older installations can find the latest version for the selected channel.
+- Reduce background data transfers and duplicate calculations by loading task details on demand.
+- Reduce idle pet polling, redundant quota-history writes, and unnecessary window measurements.
+- Update serde_json to address three RustSec advisories.
+
 ## 1.1.1 - 2026-12-06
 
 - Sync Claude weekly and five-hour quotas across devices.

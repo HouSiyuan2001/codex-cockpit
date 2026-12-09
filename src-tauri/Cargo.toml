@@ -1,6 +1,6 @@
 [package]
 name = "quota-float"
-version = "1.1.1"
+version = "1.1.2"
 description = "A lightweight floating coding-assistant quota monitor"
 authors = ["Quota Float contributors"]
 license = "MIT"
@@ -24,7 +24,7 @@ dirs = "6"
 keyring = { version = "3.6", features = ["apple-native", "windows-native"] }
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 sha2 = "0.10"
 rusqlite = { version = "0.41", features = ["bundled"] }
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
