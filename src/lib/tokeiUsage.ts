@@ -59,17 +59,21 @@ export function formatCost(value: number | null, zh: boolean): string {
 }
 
 /** Virtual, never persisted. A device belongs to exactly one user; unassigned devices remain visible. */
-export function globalUsageData(data: TokeiUsage): TokeiUsage {
+export function usageGroupsWithUnassigned(configuredGroups: TokeiGroup[], deviceIds: string[]): TokeiGroup[] {
   const assigned = new Set<string>();
-  const groups = data.groups.map(group => ({ ...group, deviceIds: group.deviceIds.filter(id => {
+  const groups = configuredGroups.map(group => ({ ...group, deviceIds: group.deviceIds.filter(id => {
     if (assigned.has(id)) return false;
     assigned.add(id); return true;
   }) }));
-  const unassigned = [...new Set(data.devices.map(device => device.id))].filter(id => !assigned.has(id));
+  const unassigned = [...new Set(deviceIds)].filter(id => !assigned.has(id));
   let id = "__unassigned";
   while (groups.some(group => group.id === id)) id += "_";
   if (unassigned.length) groups.push({ id, name: "未分组 / Unassigned", deviceIds: unassigned });
-  return { ...data, groups };
+  return groups;
+}
+
+export function globalUsageData(data: TokeiUsage): TokeiUsage {
+  return { ...data, groups: usageGroupsWithUnassigned(data.groups, data.devices.map(device => device.id)) };
 }
 
 export function aggregateGlobalUsage(data: TokeiUsage, period: UsagePeriod, now = new Date()) {

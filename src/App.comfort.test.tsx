@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { EMPTY_RUNTIME_STATE } from "./lib/activity";
 import { DEFAULT_WIDGET_PREFERENCES } from "./lib/preferences";
-import type { ClaudeQuota, ComfortFeedbackRecord, ProviderSnapshot, ResetForecast, ResetWatch, RuntimeState } from "./types";
+import type { ClaudeQuota, CockpitMode, ComfortFeedbackRecord, ProviderSnapshot, ResetForecast, ResetWatch, RuntimeState } from "./types";
 import { fetchCodexResetForecast, fetchWebsiteResetProbability, setWidgetExpanded, openControlCenterWindow, openExternalUrl, closeControlCenterWindow, listenDesktopEvents } from "./lib/bridge";
 import type { TokeiUsage } from "./lib/tokeiUsage";
 import { savePersonPlan, planDateKey } from "./lib/personPlanSync";
@@ -44,11 +44,13 @@ vi.mock("./components/QuotaCard", () => ({
   capsuleLogicalWidth: () => 100,
   QuotaIsland: ({ onActivate }: { onActivate: () => void }) => <button onClick={onActivate}>expand</button>,
   QuotaOrb: ({ onActivate }: { onActivate: () => void }) => <button onClick={onActivate}>expand</button>,
-  QuotaCard: ({ onHover, onControlOpen, onOpenResetForecast, onRefresh, controlCenter, resetForecast, resetWatch, resetRiskSource, dailyRecommendation, onResetRiskChange, comfortPrompt, onCockpitModeChange, onDiagnostics, updateOpen, diagnosticsOpen }: { onHover: (value: boolean) => void; onControlOpen: () => void; onOpenResetForecast: (url: string) => void; onRefresh: () => void; controlCenter: React.ReactNode; resetForecast: ResetForecast | null; resetWatch: ResetWatch | null; resetRiskSource: string; dailyRecommendation: { resetRiskPercent: number; targetPercent: number } | null; onResetRiskChange: (value: number | null) => void; comfortPrompt: { localDate: string } | null; onCockpitModeChange: (mode: "claude" | "ai") => void; onDiagnostics: () => void; updateOpen: boolean; diagnosticsOpen: boolean }) => <div>
+  QuotaCard: ({ onHover, onControlOpen, onOpenResetForecast, onRefresh, controlCenter, resetForecast, resetWatch, resetRiskSource, dailyRecommendation, onResetRiskChange, comfortPrompt, onCockpitModeChange, onDiagnostics, updateOpen, diagnosticsOpen }: { onHover: (value: boolean) => void; onControlOpen: () => void; onOpenResetForecast: (url: string) => void; onRefresh: () => void; controlCenter: React.ReactNode; resetForecast: ResetForecast | null; resetWatch: ResetWatch | null; resetRiskSource: string; dailyRecommendation: { resetRiskPercent: number; targetPercent: number } | null; onResetRiskChange: (value: number | null) => void; comfortPrompt: { localDate: string } | null; onCockpitModeChange: (mode: CockpitMode) => void; onDiagnostics: () => void; updateOpen: boolean; diagnosticsOpen: boolean }) => <div>
     <button onClick={() => { onHover(false); onControlOpen(); }}>leave then open control</button>
     <button onClick={() => onOpenResetForecast("https://codex-resets.com/")}>open reset watch</button>
     <button onClick={() => onHover(false)}>leave widget</button>
+    <button onClick={() => onCockpitModeChange("codex")}>switch to Codex</button>
     <button onClick={() => onCockpitModeChange("claude")}>switch to Claude</button>
+    <button onClick={() => onCockpitModeChange("gemini")}>switch to Gemini</button>
     <button onClick={() => onCockpitModeChange("ai")}>switch to AI</button>
     <button onClick={onDiagnostics}>open diagnostics</button>
     <output data-testid="panel-state">{updateOpen ? "update" : diagnosticsOpen ? "diagnostics" : "none"}</output>
@@ -602,6 +604,35 @@ it("keeps a failed update check and retry inside Settings", async () => {
 });
 
 describe("App control surface regressions", () => {
+  it("shows pets for the current cockpit mode before expanding and after switching modes", async () => {
+    mocks.getPreferences.mockResolvedValue({
+      ...DEFAULT_WIDGET_PREFERENCES,
+      codexFocusMode: true,
+      cockpitMode: "codex",
+      claudeEnabled: true,
+      geminiEnabled: true,
+      petsEnabled: true,
+    });
+    render(<App />);
+    const pets = () => Array.from(screen.getByRole("group", { name: "宠物" }).querySelectorAll("[data-pet]"), pet => pet.getAttribute("data-pet"));
+    const expand = await screen.findByRole("button", { name: "expand" });
+    expect(pets()).toEqual(["codex"]);
+    fireEvent.click(expand);
+    expect(pets()).toEqual(["codex"]);
+    for (const [mode, expectedPets] of [
+      ["AI", ["codex", "claude", "gemini"]],
+      ["Claude", ["claude"]],
+      ["Gemini", ["gemini"]],
+      ["Codex", ["codex"]],
+    ] as const) {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: `switch to ${mode}` })); });
+      expect(pets()).toEqual(expectedPets);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "leave widget" }));
+    await screen.findByRole("button", { name: "expand" });
+    expect(pets()).toEqual(["codex"]);
+  });
+
   it("keeps progress, user-confirmed install failures and retry in settings", async () => {
     vi.mocked(checkForAppUpdate).mockResolvedValue({ version: "0.4.0", body: null, date: null, platform: "windows", channel: "stable", releaseUrl: "", automaticInstall: true });
     let finishDownload!: () => void;

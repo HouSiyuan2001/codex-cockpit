@@ -32,8 +32,9 @@ import { resetWatchLabel } from "../lib/resetWatch";
 import { isCodexPlus, fiveHourRemaining, fiveHourWindow } from "../lib/plusQuota";
 import type { ResetWatch } from "../types";
 
-import { PersonCostArcs, PersonCostBar } from "./PersonCostRing";
-import type { DailyPersonCosts } from "../lib/dailyPersonCosts";
+import { PersonCostArcs, PersonCostBar, WeeklyPersonCostTooltip } from "./PersonCostRing";
+import { hasMemberBreakdown, type DailyPersonCosts } from "../lib/dailyPersonCosts";
+import type { WeeklyPersonCosts } from "../lib/weeklyPersonCosts";
 
 const GEMINI_SHARED_POOL_LABEL = "Gemini · Claude / GPT";
 
@@ -46,6 +47,7 @@ interface Props {
   sharedBudgetPercent?: number;
   codexDailyUsage?: CodexDailyUsage | null;
   dailyPersonCosts?: DailyPersonCosts;
+  weeklyPersonCosts?: WeeklyPersonCosts;
   dailyRecommendation?: DailyRecommendation | null;
   personalUsageCalibration?: PersonalUsageCalibration | null;
   comfortPrompt?: ComfortPrompt | null;
@@ -276,7 +278,7 @@ function DailyQuotaControl({ language, cap, suggested, onChange, onReset, onInte
   </div>;
 }
 
-export function QuotaRing({ label, value, progress, tone, caption, detail, footer, overPace = false, innerProgress, personCosts, variant, badge, badgeTitle }: {
+export function QuotaRing({ label, value, progress, tone, caption, detail, footer, overPace = false, innerProgress, personCosts, weeklyCosts, english = false, variant, badge, badgeTitle }: {
   label: string;
   value: string;
   progress: number;
@@ -287,6 +289,8 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
   overPace?: boolean;
   innerProgress?: number | null;
   personCosts?: DailyPersonCosts;
+  weeklyCosts?: DailyPersonCosts;
+  english?: boolean;
   variant?: "claude" | "gemini-short" | "gemini-weekly" | "gemini-shared";
   badge?: ReactNode;
   badgeTitle?: string;
@@ -297,6 +301,8 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
   // The compact decimal uses a tighter line box, so the measured box can sit closer to the ring.
   useRingReadoutFit(readoutRef, value, innerProgress !== undefined, decimalIndex >= 0 ? 2 : undefined);
   const safeProgress = Math.max(0, Math.min(100, progress));
+  const breakdown = value !== "—" && safeProgress < 100 && hasMemberBreakdown(weeklyCosts) ? weeklyCosts : undefined;
+  const breakdownId = useId();
   const weeklyBand = tone === "weekly"
     ? safeProgress >= 50 ? "high" : safeProgress >= 20 ? "mid" : "low"
     : null;
@@ -309,10 +315,15 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
         <span><i aria-hidden="true" />{label}</span>
         <small title={badgeTitle}>{badge ?? (tone === "weekly" ? "LIVE" : "PLAN")}</small>
       </header>
-      <div className={`codex-ring-visual${innerProgress !== undefined ? " codex-ring-visual--dual" : ""}`}>
+      <div className={`codex-ring-visual${innerProgress !== undefined ? " codex-ring-visual--dual" : ""}`}
+        tabIndex={breakdown ? 0 : undefined} aria-describedby={breakdown ? breakdownId : undefined}>
         <svg viewBox="0 0 140 140" aria-hidden="true">
           <circle className="codex-ring-track" cx="70" cy="70" r="53" pathLength="100" />
-          {personCosts ? <PersonCostArcs data={personCosts} progress={safeProgress} /> : (tone !== "weekly" || value !== "—") && <circle className="codex-ring-progress" cx="70" cy="70" r="53" pathLength="100" strokeDasharray={`${safeProgress} ${100 - safeProgress}`} />}
+          {hasMemberBreakdown(personCosts) ? <PersonCostArcs data={personCosts} progress={safeProgress} /> :
+            (tone !== "weekly" || value !== "—") && (!breakdown || safeProgress > 0) &&
+              <circle className={breakdown ? "codex-ring-progress codex-ring-progress--split" : "codex-ring-progress"}
+                cx="70" cy="70" r="53" pathLength="100" strokeDasharray={`${safeProgress} ${100 - safeProgress}`} />}
+          {breakdown && <PersonCostArcs data={breakdown} progress={100 - safeProgress} startOffset={safeProgress} hatched />}
           {innerProgress !== undefined ? <>
             <circle className="codex-ring-track" cx="70" cy="70" r="42" pathLength="100" />
             <circle className="codex-ring-progress codex-ring-progress--five-hour" cx="70" cy="70" r="42" pathLength="100" strokeDasharray={`${innerProgress ?? 0} ${100 - (innerProgress ?? 0)}`} />
@@ -322,6 +333,7 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
           <strong>{decimalIndex < 0 ? value : <>{value.slice(0, decimalIndex)}<small>{value.slice(decimalIndex)}</small></>}</strong>
           {value === "—" ? null : <span>%</span>}
         </div>
+        {breakdown && <WeeklyPersonCostTooltip id={breakdownId} data={breakdown} english={english} />}
       </div>
       {caption || detail ? <div className="codex-ring-caption">{caption ? <span>{caption}</span> : null}{detail ? <strong>{detail}</strong> : null}</div> : null}
       {footer ? <footer className="codex-ring-footer">{footer}</footer> : null}
@@ -329,7 +341,9 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
   );
 }
 
-export function GeminiQuotaCard({ view, language, now }: { view: GeminiCockpitView; language: Language; now: Date }) {
+export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts }: {
+  view: GeminiCockpitView; language: Language; now: Date; weeklyPersonCosts?: WeeklyPersonCosts;
+}) {
   const english = language === "en";
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
   const pendingBadge = view.sourceDevice
@@ -338,7 +352,7 @@ export function GeminiQuotaCard({ view, language, now }: { view: GeminiCockpitVi
   const weeklyLabel = english ? "Weekly remaining" : "本周剩余";
   const weeklyResetLabel = english ? "Weekly reset" : "周重置";
   const fiveHourResetLabel = english ? "5h reset" : "5h 重置";
-  const renderGeminiPool = (label: string, short: GeminiWindowView, week: GeminiWindowView, variant: "gemini-short" | "gemini-weekly") => {
+  const renderGeminiPool = (label: string, short: GeminiWindowView, week: GeminiWindowView, variant: "gemini-short" | "gemini-weekly", weeklyCosts?: DailyPersonCosts) => {
     const hasReading = week.remaining !== null || short.remaining !== null;
     const awaiting = short.awaitingRefresh || week.awaitingRefresh;
     const unknown = english ? "Unknown" : "未知";
@@ -350,6 +364,8 @@ export function GeminiQuotaCard({ view, language, now }: { view: GeminiCockpitVi
       value={week.remaining === null ? "—" : number.format(week.remaining)}
       progress={week.remaining ?? 0}
       innerProgress={short.remaining ?? undefined}
+      weeklyCosts={weeklyCosts}
+      english={english}
       tone="weekly"
       variant={variant}
       badge={badge}
@@ -366,17 +382,18 @@ export function GeminiQuotaCard({ view, language, now }: { view: GeminiCockpitVi
   };
   return (
     <section className="codex-ring-card gemini-quota-card" aria-label={english ? "Gemini quotas" : "Gemini 额度"}>
-      {renderGeminiPool("Gemini", view.geminiFiveHour, view.geminiWeekly, "gemini-short")}
-      {renderGeminiPool(GEMINI_SHARED_POOL_LABEL, view.sharedFiveHour, view.sharedWeekly, "gemini-weekly")}
+      {renderGeminiPool("Gemini", view.geminiFiveHour, view.geminiWeekly, "gemini-short", weeklyPersonCosts?.gemini)}
+      {renderGeminiPool(GEMINI_SHARED_POOL_LABEL, view.sharedFiveHour, view.sharedWeekly, "gemini-weekly", weeklyPersonCosts?.["gemini-shared"])}
     </section>
   );
 }
 
-export function ClaudeQuotaCards({ view, language, now, connection }: {
+export function ClaudeQuotaCards({ view, language, now, connection, weeklyCosts }: {
   view: ClaudeCockpitView;
   language: Language;
   now: Date;
   connection?: ReactNode;
+  weeklyCosts?: DailyPersonCosts;
 }) {
   const english = language === "en";
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
@@ -390,7 +407,7 @@ export function ClaudeQuotaCards({ view, language, now, connection }: {
   return (
     <div className="codex-focus-ring-grid">
       <QuotaRing label={english ? "Weekly remaining" : "本周剩余"} value={display(view.weeklyRemaining)}
-        progress={view.weeklyRemaining ?? 0} tone="weekly" variant="claude" badge={connection ?? badge(view.weeklyRemaining)}
+        progress={view.weeklyRemaining ?? 0} weeklyCosts={weeklyCosts} english={english} tone="weekly" variant="claude" badge={connection ?? badge(view.weeklyRemaining)}
         footer={<div className="weekly-reset-footer reset-countdown-footer">
           <span>{english ? "Weekly used" : "本周已用"} <strong>{complement(view.weeklyRemaining)}</strong></span>
           <QuotaResetRow label={english ? "Weekly reset" : "周重置"} resetsAt={view.weeklyResetsAt} now={now} language={language} />
@@ -697,6 +714,7 @@ export const QuotaCard = memo(function QuotaCard({
   sharedBudgetPercent,
   codexDailyUsage = null,
   dailyPersonCosts,
+  weeklyPersonCosts,
   dailyRecommendation = null,
   personalUsageCalibration = null,
   comfortPrompt = null,
@@ -947,6 +965,7 @@ export const QuotaCard = memo(function QuotaCard({
     const claudeUsed = claudeView?.fiveHourUsed ?? null;
     const claudeShortRemaining = claudeUsed === null ? null : 100 - claudeUsed;
     const primaryResetsAt = focusWindow?.window.resetsAt ?? null;
+    const codexWeeklyCosts = focusWindow?.period === "weekly" ? weeklyPersonCosts?.codex : undefined;
     const weeklyResetLabel = language === "en" ? "Weekly reset" : "周重置";
     const fiveHourResetLabel = language === "en" ? "5h reset" : "5h 重置";
     const codexResetLabel = focusWindow?.period === "5h" ? fiveHourResetLabel
@@ -1008,13 +1027,15 @@ export const QuotaCard = memo(function QuotaCard({
         value={available && focusRemaining !== null ? number.format(focusRemaining) : "—"}
         progress={available && focusRemaining !== null ? focusRemaining : 0}
         innerProgress={hasFiveHour ? shortRemaining : undefined}
+        weeklyCosts={codexWeeklyCosts}
+        english={english}
         tone="weekly"
         footer={(
           <div className="weekly-reset-footer reset-countdown-footer">
             <span>{focusWindow?.period === "5h" ? (language === "en" ? "5h remaining" : "5h 剩余") : focusWindow?.period === "monthly" ? t.monthlyShort : weeklyLabel} <strong>{available && focusRemaining !== null ? `${number.format(focusRemaining)}%` : "—"}</strong></span>
             <QuotaResetRow label={codexResetLabel} resetsAt={available ? focusWindow?.window.resetsAt ?? null : null} now={now} language={language} />
             {focusWindow?.period !== "5h" && codexFiveHourFooter}
-            {dailyBudgetUsageRatio !== null && dailyPersonCosts && dailyPersonCosts.people.length > 0 && (
+            {dailyBudgetUsageRatio !== null && hasMemberBreakdown(dailyPersonCosts) && (
               <PersonCostBar data={dailyPersonCosts} progress={dailyBudgetUsageRatio} label={dailyLabel} english={language === "en"} />
             )}
           </div>
@@ -1027,6 +1048,8 @@ export const QuotaCard = memo(function QuotaCard({
         value={claudeView.weeklyRemaining === null ? "—" : number.format(claudeView.weeklyRemaining)}
         progress={claudeView.weeklyRemaining ?? 0}
         innerProgress={claudeShortRemaining ?? undefined}
+        weeklyCosts={weeklyPersonCosts?.claude}
+        english={language === "en"}
         tone="weekly"
         variant="claude"
         badge={claudeQuotaBadge}
@@ -1038,7 +1061,7 @@ export const QuotaCard = memo(function QuotaCard({
         ) : null}
       />
     ) : null;
-    const geminiCards = geminiView ? <GeminiQuotaCard view={geminiView} language={language} now={now} /> : null;
+    const geminiCards = geminiView ? <GeminiQuotaCard view={geminiView} language={language} now={now} weeklyPersonCosts={weeklyPersonCosts} /> : null;
     const geminiCorner = activeFlags.codex !== activeFlags.claude ? geminiCornerPlacement(capsuleCorner) : null;
     const companionCard = activeFlags.codex ? aiCodexRing : aiClaudeRing;
     return (
@@ -1077,7 +1100,7 @@ export const QuotaCard = memo(function QuotaCard({
                   {geminiCards}
                 </div>
               ) : cockpitMode === "claude" && claudeView ? (
-                showClaudeRings ? <ClaudeQuotaCards view={claudeView} language={language} now={now} connection={claudeConnection} />
+                showClaudeRings ? <ClaudeQuotaCards view={claudeView} language={language} now={now} connection={claudeConnection} weeklyCosts={weeklyPersonCosts?.claude} />
                   : claudeUnavailable
               ) : cockpitMode === "ai" && activeFlags.gemini && geminiView ? (
                 <div
@@ -1102,6 +1125,8 @@ export const QuotaCard = memo(function QuotaCard({
                       value={focusRemaining === null ? "—" : number.format(focusRemaining)}
                       progress={focusRemaining ?? 0}
                       innerProgress={hasFiveHour ? shortRemaining : undefined}
+                      weeklyCosts={codexWeeklyCosts}
+                      english={english}
                       tone="weekly"
                       footer={(
                         <div className="weekly-reset-footer reset-countdown-footer codex-reset-footer">

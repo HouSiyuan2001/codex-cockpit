@@ -4,7 +4,7 @@ import type { SharedProviderUsage } from "../lib/claudeUsageRows";
 
 const EMPTY: SharedProviderUsage[] = [];
 
-export function useSharedProviderUsage(enabled: boolean) {
+export function useSharedProviderUsage(enabled: boolean, weekly = false) {
   const [rows, setRows] = useState(EMPTY);
   useEffect(() => {
     if (!enabled || !isTauri()) return;
@@ -15,7 +15,7 @@ export function useSharedProviderUsage(enabled: boolean) {
       pending = true;
       try {
         const { invoke } = await import("@tauri-apps/api/core");
-        const next = await invoke<SharedProviderUsage[]>("get_shared_provider_usage");
+        const next = await invoke<SharedProviderUsage[]>("get_shared_provider_usage", { weekly });
         if (active) setRows(next);
       } catch {
         if (active) setRows(EMPTY);
@@ -26,6 +26,6 @@ export function useSharedProviderUsage(enabled: boolean) {
     void refresh();
     const timer = window.setInterval(refresh, 30_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [enabled]);
+  }, [enabled, weekly]);
   return enabled ? rows : EMPTY;
 }

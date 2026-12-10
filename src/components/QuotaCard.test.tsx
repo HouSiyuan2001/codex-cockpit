@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CodexDailyUsage, ComfortPrompt, ProviderSnapshot, VolcengineDiagnostics, WidgetPreferences } from "../types";
 import { DEFAULT_WIDGET_PREFERENCES } from "../lib/preferences";
-import { capsuleLogicalWidth, QuotaCard, QuotaIsland, QuotaOrb } from "./QuotaCard";
+import { capsuleLogicalWidth, QuotaCard, QuotaIsland, QuotaOrb, QuotaRing } from "./QuotaCard";
 
 const codex: ProviderSnapshot = {
   provider: "codex",
@@ -18,6 +18,36 @@ const codex: ProviderSnapshot = {
   status: "ok",
   message: null,
 };
+
+it("colors only the used part of the weekly ring while preserving the five-hour ring", () => {
+  const weeklyCosts = { partial: false, people: [
+    { id: "a", name: "成员甲", cost: 3, share: .75, color: "#d37898", unassigned: false },
+    { id: "b", name: "成员乙", cost: 1, share: .25, color: "#648cca", unassigned: false },
+  ] };
+  const { container, rerender } = render(
+    <QuotaRing label="Claude" tone="weekly" value="60" progress={60} innerProgress={91} weeklyCosts={weeklyCosts} />,
+  );
+  expect(screen.getByRole("group", { name: "Claude 60%" })).toBeInTheDocument();
+  expect(container.querySelector(".codex-ring-progress--split")).toHaveAttribute("stroke-dasharray", "60 40");
+  expect(container.querySelector(".codex-ring-progress--five-hour")).toHaveAttribute("stroke-dasharray", "91 9");
+  const arcs = [...container.querySelectorAll<SVGCircleElement>(".person-cost-arc")];
+  const patterns = [...container.querySelectorAll("pattern")];
+  expect(patterns.map(pattern => [...pattern.querySelectorAll("rect")].map(rect => rect.getAttribute("fill"))))
+    .toEqual(weeklyCosts.people.map(person => ["#fff", person.color]));
+  expect(arcs.map(arc => arc.style.stroke)).toEqual(patterns.map(pattern => `url(#${pattern.id})`));
+  expect(arcs.map(arc => [arc.getAttribute("stroke-dashoffset"), arc.getAttribute("stroke-dasharray")])).toEqual([["-60", "30 70"], ["-90", "10 90"]]);
+  expect(screen.getByRole("tooltip", { hidden: true }).textContent).toBe("成员甲75%成员乙25%");
+  rerender(<QuotaRing label="Claude" tone="weekly" value="60" progress={60} innerProgress={91}
+    weeklyCosts={{ ...weeklyCosts, people: [{ ...weeklyCosts.people[0], share: 1 }] }} />);
+  expect(container.querySelector(".codex-ring-progress:not(.codex-ring-progress--five-hour)")).toHaveAttribute("stroke-dasharray", "60 40");
+  expect(container.querySelector(".codex-ring-progress--split")).toBeNull();
+  expect(container.querySelector("pattern")).toBeNull();
+  expect(container.querySelector(".person-cost-arc")).toBeNull();
+  expect(screen.queryByRole("tooltip", { hidden: true })).toBeNull();
+  rerender(<QuotaRing label="Claude" tone="weekly" value="100" progress={100} innerProgress={91} weeklyCosts={weeklyCosts} />);
+  expect(container.querySelector(".person-cost-arc")).toBeNull();
+  expect(screen.queryByRole("tooltip", { hidden: true })).toBeNull();
+});
 
 it.each(["checking", "current", "error", "available", "downloading", "ready", "installing"] as const)("renders the real update dialog in focus mode: %s", (phase) => {
   const onClose = vi.fn();
@@ -37,7 +67,7 @@ it.each(["checking", "current", "error", "available", "downloading", "ready", "i
   expect(container.querySelector(".codex-focus-content")).not.toHaveAttribute("inert");
 });
 
-it("segments only today's ring by money while keeping both center values", () => {
+it("keeps the original weekly ring when only today's member data is supplied", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-07-16T12:00:00+08:00"));
   const { container } = render(<QuotaCard snapshot={codex} snapshots={[codex]} preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, dailyBudgetPercent: 20 }}
@@ -52,6 +82,22 @@ it("segments only today's ring by money while keeping both center values", () =>
   expect(screen.queryByText(/按金额估算分摊/)).not.toBeInTheDocument();
   expect(screen.queryByText("成员甲")).not.toBeInTheDocument();
   expect(screen.queryByText("成员乙")).not.toBeInTheDocument();
+});
+
+it("uses weekly member data on the Codex remaining ring and keeps a single-member daily ring plain", () => {
+  const a = { id: "a", name: "Member A", cost: 3, share: .75, color: "#b6a3e3", unassigned: false };
+  const b = { id: "b", name: "Member B", cost: 1, share: .25, color: "#80c8b9", unassigned: false };
+  const { container } = render(<QuotaCard snapshot={codex} snapshots={[codex]} now={new Date(codex.updatedAt)}
+    preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, language: "en", dailyBudgetPercent: 20 }}
+    codexDailyUsage={{ localDate: "2026-07-16", observedUsedPercent: 10, coverage: "complete", sampleCount: 1, firstObservedAt: codex.updatedAt, lastObservedAt: codex.updatedAt, source: "codex-session-rate-limits" }}
+    dailyPersonCosts={{ partial: false, people: [{ ...a, share: 1 }] }}
+    weeklyPersonCosts={{ codex: { partial: false, people: [a, b] } }}
+    onSelectProvider={() => {}} onLock={() => {}} onLanguage={() => {}} onDrag={() => {}} onHover={() => {}} consumingProviders={new Set()} />);
+  const weekly = screen.getByRole("group", { name: "Weekly remaining 74%" });
+  expect(weekly.querySelectorAll(".person-cost-arc")).toHaveLength(2);
+  expect(within(weekly).getByRole("tooltip", { hidden: true }).textContent).toBe("Member A75%Member B25%");
+  expect(container.querySelector(".codex-ring-card--daily .codex-ring-progress")).toBeInTheDocument();
+  expect(container.querySelector(".codex-ring-card--daily .person-cost-arc")).toBeNull();
 });
 
 describe("Plus dual quota display", () => {

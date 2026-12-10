@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3 - 2026-12-09
+
+- Show only the matching task pet in each individual cockpit mode and recover active Codex turns whose start events are buried in large session logs.
+- Resize expanded cockpits to their content while keeping the provider switch in place.
+- Show estimated weekly member usage for Codex, Claude, and both Gemini quota groups when at least two members have priced usage, with striped segments and a compact tooltip.
+
 ## 1.1.2 - 2026-12-09
 
 - Refresh the stable or beta update source during manual checks so older installations can find the latest version for the selected channel.

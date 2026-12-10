@@ -77,14 +77,16 @@ pub(crate) fn attach(payload: &mut Value, reports: Map<String, Value>) {
     }
 }
 
-#[tauri::command]
-pub(crate) fn get_shared_provider_usage(app: tauri::AppHandle) -> Result<Vec<Value>, String> {
-    let data = crate::app_config_dir(&app).map_err(|_| "sync_storage_unavailable")?;
-    let Some(cfg) = cloud_sync::config(&data)?.filter(|cfg| cfg.enabled) else {
+// The quota rings use the same downloaded cache as the statistics panel.
+fn read_shared_provider_usage(data: &Path, weekly: bool) -> Result<Vec<Value>, String> {
+    let Some(cfg) = cloud_sync::config(data)?.filter(|cfg| cfg.enabled) else {
         return Ok(Vec::new());
     };
     let members =
         tokei_usage::read_json(&data.join("cloud-members.json"), 65536).unwrap_or_default();
+    // At most eight calendar dates overlap the active seven-day quota window.
+    let today = crate::usage_time::calendar_day(&chrono::Utc::now());
+    let first_day = (today - chrono::Duration::days(7)).to_string();
     Ok(members
         .as_array()
         .into_iter()
@@ -93,8 +95,8 @@ pub(crate) fn get_shared_provider_usage(app: tauri::AppHandle) -> Result<Vec<Val
         .filter_map(|member| {
             let id = member["deviceId"]
                 .as_str()
-                .filter(|id| usage_sync::safe_id(id) && *id != cfg.device_id)?;
-            let payload = tokei_usage::read_json(
+                .filter(|id| usage_sync::safe_id(id) && (weekly || *id != cfg.device_id))?;
+            let mut payload = tokei_usage::read_json(
                 &data.join("cloud-snapshots").join(format!("{id}.json")),
                 1024 * 1024,
             )
@@ -102,16 +104,97 @@ pub(crate) fn get_shared_provider_usage(app: tauri::AppHandle) -> Result<Vec<Val
             if payload["_localProviderSpace"] != cfg.space_id || payload["_device"] != id {
                 return None;
             }
-            let usage = payload.get("providerUsage")?.as_object()?;
+            let mut usage = payload.get_mut("providerUsage")?.take();
+            let reports = usage.as_object_mut()?;
+            if weekly {
+                for report in reports.values_mut() {
+                    if let Some(days) = report["days"].as_array_mut() {
+                        days.retain(|day| {
+                            day["localDate"]
+                                .as_str()
+                                .is_some_and(|date| date >= first_day.as_str())
+                        });
+                    }
+                }
+            }
             Some(json!({"deviceId":id, "deviceName":member["displayName"], "usage":usage}))
         })
         .collect())
+}
+
+#[tauri::command]
+pub(crate) async fn get_shared_provider_usage(
+    app: tauri::AppHandle,
+    weekly: Option<bool>,
+) -> Result<Vec<Value>, String> {
+    let data = crate::app_config_dir(&app).map_err(|_| "sync_storage_unavailable")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        read_shared_provider_usage(&data, weekly.unwrap_or(false))
+    })
+    .await
+    .map_err(|_| "sync_worker_failed")?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::claude_usage::{ClaudeDailyUsage, ClaudeModelUsage};
+
+    #[test]
+    fn weekly_projection_includes_synced_local_device_and_excludes_other_spaces() {
+        let temp = std::env::temp_dir().canonicalize().unwrap().join(format!(
+            "cockpit-provider-weekly-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        usage_sync::write_json(
+            &temp.join("cloud-sync.json"),
+            &json!({
+                "endpoint":"https://sync.example.com", "deviceId":"local", "spaceId":"home",
+                "spaceName":"Example", "role":"member", "enabled":true, "intervalSeconds":300
+            }),
+        )
+        .unwrap();
+        usage_sync::write_json(
+            &temp.join("cloud-members.json"),
+            &json!([{"deviceId":"local"}, {"deviceId":"peer"}, {"deviceId":"old"}]),
+        )
+        .unwrap();
+        let today = crate::usage_time::calendar_day(&chrono::Utc::now());
+        let days = json!([
+            { "localDate": (today - chrono::Duration::days(8)).to_string() },
+            { "localDate": (today - chrono::Duration::days(7)).to_string() },
+            { "localDate": today.to_string() }
+        ]);
+        for (id, space) in [("local", "home"), ("peer", "home"), ("old", "old-space")] {
+            usage_sync::write_json(
+                &temp.join("cloud-snapshots").join(format!("{id}.json")),
+                &json!({"_device": id, "_localProviderSpace": space, "providerUsage": {"claude": {"days": days}}}),
+            ).unwrap();
+        }
+        let weekly = read_shared_provider_usage(&temp, true).unwrap();
+        let statistics = read_shared_provider_usage(&temp, false).unwrap();
+        std::fs::remove_dir_all(temp).unwrap();
+        assert_eq!(weekly.len(), 2);
+        assert_eq!(weekly[0]["deviceId"], "local");
+        assert_eq!(weekly[1]["deviceId"], "peer");
+        assert_eq!(
+            weekly[0]["usage"]["claude"]["days"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(statistics.len(), 1);
+        assert_eq!(statistics[0]["deviceId"], "peer");
+        assert_eq!(
+            statistics[0]["usage"]["claude"]["days"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+    }
 
     #[test]
     fn projection_keeps_unknown_cost_but_omits_task_and_path_metadata() {

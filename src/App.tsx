@@ -9,6 +9,8 @@ import { buildGeminiCockpitView, effectiveCockpitMode, enabledProviderFlags, gem
 import { allocateSharedPlan, sharedRecommendation } from "./lib/sharedDailyPlan";
 import { closeControlCenterWindow, loginClaudeCode } from "./lib/bridge";
 import { buildDailyPersonCosts } from "./lib/dailyPersonCosts";
+import { buildWeeklyPersonCosts } from "./lib/weeklyPersonCosts";
+import { useSharedProviderUsage } from "./hooks/useSharedProviderUsage";
 import { mergeSyncedComfortFeedback } from "./lib/comfortSync";
 import { getSyncedComfortFeedback } from "./lib/usageSyncBridge";
 import { activeManualResetRisk, getPersonPlan, savePersonPlan, planPreferences, planDateKey, type PersonPlan } from "./lib/personPlanSync";
@@ -872,10 +874,33 @@ export default function App() {
     && new URLSearchParams(window.location.search).get("petPreview") === "1";
   const showCapsulePets = preferences.petsEnabled && capsuleDimensions !== null;
   const petActivity = useTaskPetActivity(startupReady && showCapsulePets && !controlOpen);
-  const petCount = Number(showCodex) + Number(showClaude) + Number(showGemini);
+  const visiblePets = activeCockpitMode === "ai" ? providerFlags : {
+    codex: activeCockpitMode === "codex",
+    claude: activeCockpitMode === "claude",
+    gemini: activeCockpitMode === "gemini",
+  };
+  const petCount = Object.values(visiblePets).filter(Boolean).length;
   const petWidth = showCapsulePets ? petCount * PET_WIDTH + (petCount - 1) * PET_GAP : 0;
   const compactCapsuleWidth = capsuleDimensions ? Math.max(capsuleDimensions.width, petWidth) : undefined;
   const compactCapsuleHeight = capsuleDimensions ? capsuleDimensions.height + (showCapsulePets ? PET_OVERHANG : 0) : undefined;
+  const codexWeeklyReset = showCodex && (activeCockpitMode === "codex" || activeCockpitMode === "ai")
+    && current?.provider === "codex" && current.weeklyWindow && current.weeklyWindow.remainingPercent < 100
+    ? current.weeklyWindow.resetsAt : null;
+  const claudeWeeklyReset = claudeView.weeklyRemaining !== null && claudeView.weeklyRemaining < 100 ? claudeView.weeklyResetsAt : null;
+  const geminiWeeklyReset = geminiView.geminiWeekly.remaining !== null && geminiView.geminiWeekly.remaining < 100 ? geminiView.geminiWeekly.resetsAt : null;
+  const geminiSharedWeeklyReset = geminiView.sharedWeekly.remaining !== null && geminiView.sharedWeekly.remaining < 100 ? geminiView.sharedWeekly.resetsAt : null;
+  const showClaudeBreakdown = providerFlags.claude && (activeCockpitMode === "claude" || activeCockpitMode === "ai") && !!claudeWeeklyReset;
+  const showGeminiBreakdown = providerFlags.gemini && (activeCockpitMode === "gemini" || activeCockpitMode === "ai") && !!(geminiWeeklyReset || geminiSharedWeeklyReset);
+  const weeklyProviderUsage = useSharedProviderUsage(
+    startupReady && !compact && !controlOpen && (showClaudeBreakdown || showGeminiBreakdown),
+    true,
+  );
+  const weeklyPersonCosts = useMemo(() => buildWeeklyPersonCosts(comfortUsage, weeklyProviderUsage, {
+    codex: !compact && !controlOpen ? codexWeeklyReset : null,
+    claude: claudeWeeklyReset,
+    gemini: geminiWeeklyReset,
+    "gemini-shared": geminiSharedWeeklyReset,
+  }, planningNow, preferences.personRingColors), [comfortUsage, weeklyProviderUsage, compact, controlOpen, codexWeeklyReset, claudeWeeklyReset, geminiWeeklyReset, geminiSharedWeeklyReset, planningNow, preferences.personRingColors]);
   const dailyPersonCosts = useMemo(() => {
     const costs = buildDailyPersonCosts(comfortUsage, planningNow, preferences.personRingColors);
     return comfortUsageError ? { ...costs, partial: true } : costs;
@@ -1350,7 +1375,7 @@ export default function App() {
       style={{ "--pet-overhang": `${PET_OVERHANG}px`, "--pet-width": `${PET_WIDTH}px`, "--pet-gap": `${PET_GAP}px` } as CSSProperties}
       onMouseEnter={compact ? undefined : () => handleHover(true)}
       onMouseLeave={compact ? undefined : () => handleHover(false)}>
-      <TaskPetPreview english={language === "en"} enabled={providerFlags} simulate={simulatePets} activity={petActivity} />
+      <TaskPetPreview english={language === "en"} enabled={visiblePets} simulate={simulatePets} activity={petActivity} />
       {surface}
     </div>
   ) : surface;
@@ -1415,6 +1440,7 @@ export default function App() {
       sharedBudgetPercent={totalPlanBudget}
       codexDailyUsage={codexDailyUsage}
       dailyPersonCosts={dailyPersonCosts}
+      weeklyPersonCosts={weeklyPersonCosts}
       dailyRecommendation={dailyRecommendation}
       personalUsageCalibration={personalUsageCalibration}
       comfortPrompt={comfortPrompt}

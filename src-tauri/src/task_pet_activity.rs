@@ -15,6 +15,7 @@ use tauri::Manager;
 const ACTIVITY_DB: &str = "task-pet-activity.sqlite";
 const ACTIVE_MS: i64 = 45 * 60 * 1000;
 const TAIL_BYTES: u64 = 1024 * 1024;
+const MAX_TAIL_BYTES: u64 = 64 * TAIL_BYTES;
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,54 +159,98 @@ pub(crate) fn capture_hook(provider: &str) {
     }
 }
 
-fn codex_turn(path: &Path) -> Option<(Status, i64)> {
-    let mut file = File::open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    let offset = size.saturating_sub(TAIL_BYTES);
-    file.seek(SeekFrom::Start(offset)).ok()?;
+type CodexTurn = (Status, i64);
+
+fn scan_codex_turn(
+    file: &mut File,
+    offset: u64,
+    size: u64,
+) -> io::Result<(Option<CodexTurn>, u64)> {
+    let starts_at_line = if offset == 0 {
+        file.seek(SeekFrom::Start(0))?;
+        true
+    } else {
+        file.seek(SeekFrom::Start(offset - 1))?;
+        let mut previous = [0];
+        file.read_exact(&mut previous)?;
+        previous[0] == b'\n'
+    };
     let mut bytes = Vec::new();
-    file.take(TAIL_BYTES).read_to_end(&mut bytes).ok()?;
-    // A running process may be appending the final line. Both partial edges
-    // are skipped before looking for the latest lifecycle event.
-    let end = bytes.iter().rposition(|&byte| byte == b'\n')?;
-    let start = if offset == 0 {
+    file.take(size - offset).read_to_end(&mut bytes)?;
+    let Some(end) = bytes.iter().rposition(|&byte| byte == b'\n') else {
+        return Ok((None, offset));
+    };
+    let next_offset = offset + end as u64 + 1;
+    let start = if starts_at_line {
         0
     } else {
-        bytes.iter().position(|&byte| byte == b'\n')? + 1
+        bytes.iter().position(|&byte| byte == b'\n').unwrap_or(end) + 1
     };
-    for line in bytes.get(start..end)?.rsplit(|&byte| byte == b'\n') {
-        if ![
-            b"task_started".as_slice(),
-            b"task_complete",
-            b"turn_aborted",
-        ]
+    let turn = bytes.get(start..end).and_then(|complete| {
+        complete
+            .rsplit(|&byte| byte == b'\n')
+            .find_map(parse_codex_turn)
+    });
+    Ok((turn, next_offset))
+}
+
+fn parse_codex_turn(line: &[u8]) -> Option<CodexTurn> {
+    let line = std::str::from_utf8(line).ok()?;
+    if !["task_started", "task_complete", "turn_aborted"]
         .iter()
-        .any(|name| line.windows(name.len()).any(|part| part == *name))
-        {
-            continue;
-        }
-        let Ok(event) = serde_json::from_slice::<Value>(line) else {
-            continue;
-        };
-        if event["type"] != "event_msg" {
-            continue;
-        }
-        let status = match event["payload"]["type"].as_str() {
-            Some("task_started") => Status::Running,
-            Some("task_complete") => Status::Complete,
-            Some("turn_aborted") => Status::Idle,
-            _ => continue,
-        };
-        let timestamp = DateTime::parse_from_rfc3339(event["timestamp"].as_str()?).ok()?;
-        return Some((status, timestamp.timestamp_millis()));
+        .any(|name| line.contains(name))
+    {
+        return None;
     }
-    None
+    let event: Value = serde_json::from_str(line).ok()?;
+    if event["type"] != "event_msg" {
+        return None;
+    }
+    let status = match event["payload"]["type"].as_str()? {
+        "task_started" => Status::Running,
+        "task_complete" => Status::Complete,
+        "turn_aborted" => Status::Idle,
+        _ => return None,
+    };
+    let timestamp = DateTime::parse_from_rfc3339(event["timestamp"].as_str()?).ok()?;
+    Some((status, timestamp.timestamp_millis()))
 }
 
 struct CachedRollout {
     size: u64,
     modified: SystemTime,
-    turn: Option<(Status, i64)>,
+    next_offset: u64,
+    turn: Option<CodexTurn>,
+}
+
+impl CachedRollout {
+    fn refresh(&mut self, path: &Path, size: u64, modified: SystemTime) -> io::Result<()> {
+        if self.size == size && self.modified == modified {
+            return Ok(());
+        }
+        let mut file = File::open(path)?;
+        let cold_read = self.size == 0 || size <= self.size;
+        let earliest = size.saturating_sub(MAX_TAIL_BYTES);
+        let (turn, next_offset) = if cold_read {
+            let fast_offset = size.saturating_sub(TAIL_BYTES);
+            let fast = scan_codex_turn(&mut file, fast_offset, size)?;
+            if fast.0.is_some() || fast_offset == earliest {
+                fast
+            } else {
+                // A tool response can push the start event far beyond the usual tail.
+                scan_codex_turn(&mut file, earliest, size)?
+            }
+        } else {
+            scan_codex_turn(&mut file, self.next_offset.max(earliest), size)?
+        };
+        if turn.is_some() || cold_read {
+            self.turn = turn;
+        }
+        self.size = size;
+        self.modified = modified;
+        self.next_offset = next_offset;
+        Ok(())
+    }
 }
 
 fn codex_activity(root: &Path, now: i64) -> Option<Activity> {
@@ -243,18 +288,10 @@ fn codex_activity(root: &Path, now: i64) -> Option<Activity> {
         let entry = cache.entry(path.clone()).or_insert(CachedRollout {
             size: 0,
             modified: SystemTime::UNIX_EPOCH,
+            next_offset: 0,
             turn: None,
         });
-        if entry.size != metadata.len() || entry.modified != modified {
-            let new_turn = codex_turn(&path);
-            // Keep a known turn if this append is incomplete or the start
-            // event has moved beyond the bounded tail during a long turn.
-            if new_turn.is_some() || metadata.len() < entry.size {
-                entry.turn = new_turn;
-            }
-            entry.size = metadata.len();
-            entry.modified = modified;
-        }
+        let _ = entry.refresh(&path, metadata.len(), modified);
         let Some((status, timestamp)) = entry.turn else {
             continue;
         };
@@ -416,10 +453,70 @@ mod tests {
             "{\"timestamp\":\"2026-12-03T20:00:01Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"turn_aborted\"}}\n",
             "{\"type\":\"task_complete\""
         )).unwrap();
+        let mut file = File::open(&path).unwrap();
+        let size = file.metadata().unwrap().len();
+        let (turn, _) = scan_codex_turn(&mut file, 0, size).unwrap();
+        assert_eq!(turn.map(|(status, _)| status), Some(Status::Idle));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn codex_finds_a_buried_start_and_finishes_a_partially_written_event() {
+        use std::io::Write;
+
+        let path = std::env::temp_dir().join(format!("cockpit-pet-tail-{}", std::process::id()));
+        let mut file = File::create(&path).unwrap();
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2026-12-03T20:00:00Z", "type": "event_msg",
+                "payload": { "type": "task_started" }
+            })
+        )
+        .unwrap();
+        file.write_all(&vec![b'x'; TAIL_BYTES as usize + 10])
+            .unwrap();
+        writeln!(file).unwrap();
+        let mut cached = CachedRollout {
+            size: 0,
+            modified: SystemTime::UNIX_EPOCH,
+            next_offset: 0,
+            turn: None,
+        };
+        let metadata = file.metadata().unwrap();
+        cached
+            .refresh(&path, metadata.len(), metadata.modified().unwrap())
+            .unwrap();
+        assert_eq!(cached.turn.map(|(status, _)| status), Some(Status::Running));
+        assert_eq!(cached.next_offset, metadata.len());
+
+        write!(
+            file,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2026-12-03T20:00:03Z", "type": "event_msg",
+                "payload": { "type": "task_complete" }
+            })
+        )
+        .unwrap();
+        let metadata = file.metadata().unwrap();
+        cached
+            .refresh(&path, metadata.len(), metadata.modified().unwrap())
+            .unwrap();
+        assert_eq!(cached.turn.map(|(status, _)| status), Some(Status::Running));
+
+        writeln!(file).unwrap();
+        let metadata = file.metadata().unwrap();
+        cached
+            .refresh(&path, metadata.len(), metadata.modified().unwrap())
+            .unwrap();
         assert_eq!(
-            codex_turn(&path).map(|(status, _)| status),
-            Some(Status::Idle)
+            cached.turn.map(|(status, _)| status),
+            Some(Status::Complete)
         );
+        assert_eq!(cached.next_offset, metadata.len());
+        drop(file);
         std::fs::remove_file(path).unwrap();
     }
 

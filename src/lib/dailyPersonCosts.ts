@@ -9,7 +9,11 @@ export interface PersonCostShare {
   unassigned: boolean;
 }
 export interface DailyPersonCosts { people: PersonCostShare[]; partial: boolean }
-const PERSON_COLORS = ["#9981eb", "#54aeb6", "#e6984e", "#648cca", "#d37898", "#89a54e"];
+export const PERSON_COLORS = ["#b6a3e3", "#80c8b9", "#f6b38f", "#93b6e5", "#e9a3bb", "#e3cc84"];
+
+export function hasMemberBreakdown(data: DailyPersonCosts | undefined): data is DailyPersonCosts {
+  return (data?.people.filter(person => !person.unassigned && person.cost > 0).length ?? 0) >= 2;
+}
 
 /** Identity-based color: refreshing, ranking and renaming cannot swap colors. */
 export function personCostColor(id: string): string {
@@ -18,7 +22,7 @@ export function personCostColor(id: string): string {
   return PERSON_COLORS[hash % PERSON_COLORS.length];
 }
 
-export function groupColors(ids: string[]): Map<string, string> {
+export function groupColors(ids: string[], overrides: Record<string, string> = {}): Map<string, string> {
   const result = new Map<string, string>();
   const used = new Set<string>();
   // Resolve collisions over ALL configured identities, not just today's active
@@ -30,6 +34,9 @@ export function groupColors(ids: string[]): Map<string, string> {
     const color = choices.find(candidate => !used.has(candidate)) ?? preferred;
     used.add(color);
     result.set(id, color);
+  }
+  for (const [id, color] of Object.entries(overrides)) {
+    if (/^#[0-9a-f]{6}$/i.test(color)) result.set(id, color);
   }
   return result;
 }
@@ -43,10 +50,7 @@ export function buildDailyPersonCosts(data: TokeiUsage | null, now = new Date(),
   const summary = aggregateGlobalUsage(data, "today", now);
   const known = summary.users.filter(user => Number.isFinite(user.estimatedCostUsd) && (user.estimatedCostUsd ?? 0) > 0);
   const total = known.reduce((sum, user) => sum + user.estimatedCostUsd!, 0);
-  const colors = groupColors(data.groups.map(group => group.id));
-  for (const [id, color] of Object.entries(overrides)) {
-    if (/^#[0-9a-f]{6}$/i.test(color)) colors.set(id, color);
-  }
+  const colors = groupColors(data.groups.map(group => group.id), overrides);
   return {
     partial: data.status !== "ready" || summary.estimatedCostUsd === null || summary.devices.some(device => device.stale || device.collectionPartial),
     people: total > 0 ? known.map(user => {

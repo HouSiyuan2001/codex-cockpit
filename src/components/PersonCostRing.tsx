@@ -1,15 +1,32 @@
+import { useId } from "react";
 import type { DailyPersonCosts } from "../lib/dailyPersonCosts";
 
-export function PersonCostArcs({ data, progress }: { data: DailyPersonCosts; progress: number }) {
+export function PersonCostArcs({ data, progress, startOffset = 0, hatched = false }: {
+  data: DailyPersonCosts; progress: number; startOffset?: number; hatched?: boolean;
+}) {
+  const patternId = useId();
   const filled = Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : 0;
-  let offset = 0;
+  let offset = startOffset;
   if (!data.people.length) return <circle className="person-cost-arc" style={{ stroke: "#929baa" }} cx="70" cy="70" r="53" pathLength="100" strokeDasharray={`${filled} ${100 - filled}`} />;
-  return <>{data.people.map(person => {
-    const length = filled * person.share;
-    const start = offset;
-    offset += length;
-    return <circle key={person.id} className="person-cost-arc" data-person-id={person.id} style={{ stroke: person.color }} cx="70" cy="70" r="53" pathLength="100" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-start} />;
-  })}</>;
+  return <>
+    {hatched && <defs>
+      {data.people.map((person, index) => (
+        <pattern key={person.id} id={`${patternId}-${index}`} width="4.4" height="4.4"
+          patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="4.4" height="4.4" fill="#fff" />
+          <rect width="1.6" height="4.4" fill={person.color} />
+        </pattern>
+      ))}
+    </defs>}
+    {data.people.map((person, index) => {
+      const length = filled * person.share;
+      const start = offset;
+      offset += length;
+      return <circle key={person.id} className="person-cost-arc" data-person-id={person.id}
+        style={{ stroke: hatched ? `url(#${patternId}-${index})` : person.color }}
+        cx="70" cy="70" r="53" pathLength="100" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-start} />;
+    })}
+  </>;
 }
 
 export function PersonCostBar({ data, progress, label, english }: {
@@ -19,8 +36,8 @@ export function PersonCostBar({ data, progress, label, english }: {
   const percent = (value: number) => `${number.format(value)}%`;
   const filled = Math.min(progress, 100);
   const basis = english
-    ? (data.partial ? "Estimated from known costs only" : "Estimated from model costs")
-    : (data.partial ? "仅按已知金额估算" : "按模型金额估算");
+    ? (data.partial ? "Known costs only" : "Cost estimate")
+    : (data.partial ? "仅已知成本" : "按成本估算");
   return (
     <div className="person-cost-bar" title={basis}>
       <div className="person-cost-bar-heading"><span>{label}</span><strong>{percent(progress)}</strong></div>
@@ -34,7 +51,7 @@ export function PersonCostBar({ data, progress, label, english }: {
           const name = person.unassigned ? (english ? "Unassigned" : "未归属") : person.name;
           const contribution = percent(progress * person.share);
           return (
-            <span key={person.id} role="listitem" title={`${name} ${contribution} · ${basis}`}>
+            <span key={person.id} role="listitem" title={`${name} ${contribution}`}>
               <i aria-hidden="true" style={{ backgroundColor: person.color }} />
               <span>{name}</span>
               <strong>{contribution}</strong>
@@ -57,4 +74,19 @@ export function PersonCostLegend({ data, english }: { data: DailyPersonCosts; en
       <small>${person.cost.toFixed(2)}</small>
     </span>)}</div>
   </div>;
+}
+
+export function WeeklyPersonCostTooltip({ id, data, english }: { id: string; data: DailyPersonCosts; english: boolean }) {
+  const percent = new Intl.NumberFormat(english ? "en-US" : "zh-CN", { style: "percent", maximumFractionDigits: 1 });
+  return (
+    <div id={id} role="tooltip" className="weekly-person-cost-tooltip">
+      <ul>
+        {data.people.map(person => <li key={person.id}>
+          <i aria-hidden="true" style={{ backgroundColor: person.color }} />
+          <span>{person.unassigned ? (english ? "Unassigned" : "未归属") : person.name}</span>
+          <strong>{percent.format(person.share)}</strong>
+        </li>)}
+      </ul>
+    </div>
+  );
 }
