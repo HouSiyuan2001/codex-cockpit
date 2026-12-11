@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.4 - 2026-12-11
+
+- Document the v1.1.4 desktop changes
+- Fix Antigravity quota rollover and Windows widget frame handoff
+- Fix Antigravity background quota reads and compact widget resizing
+
 ## 1.1.3 - 2026-12-09
 
 - Show only the matching task pet in each individual cockpit mode and recover active Codex turns whose start events are buried in large session logs.
