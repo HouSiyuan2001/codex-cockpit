@@ -4,7 +4,7 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), animate: vi.fn(), clear: vi.
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
 vi.mock("@tauri-apps/api/window", () => ({ currentMonitor: async () => null }));
 vi.mock("./widgetMorph", () => ({ usesWidgetMorph: () => true, animateWidgetMorph: native.animate, clearWidgetMorph: native.clear }));
-import { closeControlCenterWindow, setWidgetExpanded } from "./bridge";
+import { closeControlCenterWindow, setWidgetExpanded, syncCompactWidgetSize } from "./bridge";
 
 beforeEach(async () => {
   Object.assign(window, { __TAURI_INTERNALS__: {} });
@@ -74,4 +74,20 @@ it("never applies an old collapse after the user requests expansion", async () =
   await closing;
   expect(native.invoke.mock.calls.filter(([command, args]) => command === "collapse_widget" && !args.preview)).toHaveLength(0);
   expect(native.invoke).toHaveBeenLastCalledWith("expand_widget", { compactLayout: "capsule", contentHeight: 560, workArea: null, compositorMotion: true });
+});
+
+it("applies quota-driven compact width changes without morphing or previewing the window", async () => {
+  await syncCompactWidgetSize("capsule", 181, 79);
+  await syncCompactWidgetSize("capsule", 193, 79);
+  expect(native.animate).not.toHaveBeenCalled();
+  expect(native.invoke.mock.calls).toEqual([
+    ["collapse_widget", { compactLayout: "capsule", compactWidth: 181, compactHeight: 79, compositorMotion: true }],
+    ["collapse_widget", { compactLayout: "capsule", compactWidth: 193, compactHeight: 79, compositorMotion: true }],
+  ]);
+});
+
+it("releases a frame ticket returned by a compact resize", async () => {
+  native.invoke.mockResolvedValueOnce({ from: {}, to: {}, scaleFactor: 1, frameTicket: 44 });
+  await syncCompactWidgetSize("capsule", 193, 79);
+  expect(native.invoke).toHaveBeenLastCalledWith("reveal_widget_frame", { frameTicket: 44 });
 });

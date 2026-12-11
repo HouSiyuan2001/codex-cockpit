@@ -20,7 +20,7 @@ import type { CapsuleCorner, CockpitMode, CodexDailyUsage, ColorTheme, ComfortCo
 import { ComfortFeedbackPanel } from "./ComfortFeedbackPanel";
 import { CockpitBrandMark, CockpitModeSwitch, cockpitTitle } from "./ClaudeCockpit";
 import { claudeQuotaMessage, type ClaudeCockpitView } from "../lib/claudeCockpit";
-import type { CapsulePointerDrag } from "../lib/bridge";
+import { signInToAntigravity, type CapsulePointerDrag } from "../lib/bridge";
 import { capsuleCellLogicalWidth, compactPercentLabel as compactPercent, effectiveCockpitMode, enabledCockpitModes, enabledProviderFlags, geminiCornerPlacement, geminiFiveHourUsedPercent, resolveCapsuleLayout, type GeminiCockpitView, type GeminiWindowView } from "../lib/geminiCockpit";
 import { ProviderMark } from "./ProviderMark";
 import { ProviderLogoSlider } from "./ProviderLogoSlider";
@@ -57,6 +57,7 @@ interface Props {
   claudeView?: ClaudeCockpitView | null;
   claudeShared?: ReturnType<typeof useSharedClaudeQuota>;
   geminiView?: GeminiCockpitView | null;
+  onGeminiRefresh?: (manual: boolean) => void;
   capsuleCorner?: CapsuleCorner;
   now?: Date;
   onCockpitModeChange?: (mode: CockpitMode) => void;
@@ -341,10 +342,36 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
   );
 }
 
-export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts }: {
+export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts, onRefresh }: {
   view: GeminiCockpitView; language: Language; now: Date; weeklyPersonCosts?: WeeklyPersonCosts;
+  onRefresh?: (manual: boolean) => void;
 }) {
   const english = language === "en";
+  const [signingIn, setSigningIn] = useState(false);
+  const [signInFailed, setSignInFailed] = useState(false);
+  const needsLogin = view.quotaStatus === "signed_out";
+  const loginLabel = english ? "Sign in to Antigravity" : "登录 Antigravity";
+  const loginHint = signingIn ? (english ? "Waiting for sign-in…" : "等待登录…")
+    : signInFailed ? (english ? "Sign-in incomplete. Try again or run agy login." : "登录未完成，请重试或运行 agy login")
+    : loginLabel;
+  const snapshotTitle = [
+    view.sourceDevice,
+    view.observedAt && (english ? `Last read ${formatDateTime(view.observedAt, language)}` : `上次读取 ${formatDateTime(view.observedAt, language)}`),
+    view.quotaStatus === "unavailable" && (english ? view.quotaMessage : "无法读取 Antigravity 额度。后台刷新需要 CLI 1.5.28 或更新版本。"),
+  ].filter(Boolean).join(" · ");
+  async function signIn() {
+    setSigningIn(true);
+    setSignInFailed(false);
+    try {
+      await signInToAntigravity();
+      onRefresh?.(true);
+    } catch {
+      setSignInFailed(true);
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
   const pendingBadge = view.sourceDevice
     ? (english ? "SYNC" : "同步")
@@ -356,7 +383,16 @@ export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts }: {
     const hasReading = week.remaining !== null || short.remaining !== null;
     const awaiting = short.awaitingRefresh || week.awaitingRefresh;
     const unknown = english ? "Unknown" : "未知";
-    const badge = awaiting || (view.quotaStatus === "stale" && hasReading) ? pendingBadge
+    const stale = view.quotaStatus === "stale" || needsLogin;
+    const badge = needsLogin && variant === "gemini-short" ? (
+      <span className="gemini-quota-auth">
+        {(hasReading || awaiting) && pendingBadge}
+        <button type="button" className="claude-connection-button" title={loginHint} aria-label={loginHint}
+          disabled={signingIn} onMouseDown={event => event.stopPropagation()} onClick={() => void signIn()}>
+          {signingIn ? <SpinnerGap aria-hidden="true" /> : <SignIn aria-hidden="true" />}
+        </button>
+      </span>
+    ) : awaiting || (stale && hasReading) ? pendingBadge
       : hasReading ? undefined : (week.placeholderReset || short.placeholderReset) ? unknown : "—";
     const percent = (value: number | null) => value === null ? "—" : `${number.format(value)}%`;
     return <QuotaRing
@@ -369,7 +405,7 @@ export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts }: {
       tone="weekly"
       variant={variant}
       badge={badge}
-      badgeTitle={view.sourceDevice}
+      badgeTitle={snapshotTitle || undefined}
       footer={(
         <div className="weekly-reset-footer reset-countdown-footer">
           <span>{weeklyLabel} <strong>{percent(week.remaining)}</strong></span>
@@ -724,6 +760,7 @@ export const QuotaCard = memo(function QuotaCard({
   claudeView = null,
   claudeShared,
   geminiView = null,
+  onGeminiRefresh,
   capsuleCorner = "right-bottom",
   now = new Date(),
   onCockpitModeChange = () => undefined,
@@ -1061,7 +1098,7 @@ export const QuotaCard = memo(function QuotaCard({
         ) : null}
       />
     ) : null;
-    const geminiCards = geminiView ? <GeminiQuotaCard view={geminiView} language={language} now={now} weeklyPersonCosts={weeklyPersonCosts} /> : null;
+    const geminiCards = geminiView ? <GeminiQuotaCard view={geminiView} language={language} now={now} weeklyPersonCosts={weeklyPersonCosts} onRefresh={onGeminiRefresh} /> : null;
     const geminiCorner = activeFlags.codex !== activeFlags.claude ? geminiCornerPlacement(capsuleCorner) : null;
     const companionCard = activeFlags.codex ? aiCodexRing : aiClaudeRing;
     return (

@@ -66,10 +66,11 @@ describe("widget preference migration", () => {
     expect(normalizeWidgetPreferences({ personRingColors: { alex: "#123456", bad: "red;url(x)" } }).personRingColors).toEqual({ alex: "#123456" });
     expect(normalizeWidgetPreferences({}).personRingColors).toEqual({});
   });
-  it("forces the focused Codex card to use an auto-collapsing capsule", () => {
+  it("uses a capsule for focused Codex and preserves the keep-expanded preference", () => {
     const focused = { ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, stayExpanded: true, compactLayout: "ring" as const };
     expect(effectiveCompactLayout(focused, "codex")).toBe("capsule");
-    expect(effectiveStayExpanded(focused)).toBe(false);
+    expect(effectiveStayExpanded(focused)).toBe(true);
+    expect(effectiveStayExpanded({ ...focused, stayExpanded: false })).toBe(false);
     const standard = { ...focused, codexFocusMode: false };
     expect(effectiveCompactLayout(standard, "codex")).toBe("ring");
     expect(effectiveStayExpanded(standard)).toBe(true);

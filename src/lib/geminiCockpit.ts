@@ -15,6 +15,7 @@ export interface GeminiCockpitView {
   quotaStatus: GeminiQuota["status"];
   quotaMessage: string | null;
   plan: string | null;
+  observedAt: string | null;
   sourceDevice?: string;
   geminiFiveHour: GeminiWindowView;
   geminiWeekly: GeminiWindowView;
@@ -49,11 +50,12 @@ function buildWindowView(window: GeminiQuotaWindow | null | undefined, readable:
 }
 
 export function buildGeminiCockpitView(quota: GeminiQuota | null, now = new Date()): GeminiCockpitView {
-  const readable = quota?.status === "ok" || quota?.status === "stale";
+  const readable = quota?.status === "ok" || quota?.status === "stale" || quota?.status === "signed_out";
   return {
     quotaStatus: quota?.status ?? "loading",
     quotaMessage: quota?.message ?? null,
     plan: quota?.plan ?? null,
+    observedAt: quota?.observedAt ?? null,
     sourceDevice: quota?.sourceDevice,
     geminiFiveHour: buildWindowView(quota?.gemini?.fiveHour, readable, now),
     geminiWeekly: buildWindowView(quota?.gemini?.weekly, readable, now),

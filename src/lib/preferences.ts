@@ -20,7 +20,7 @@ export const DEFAULT_WIDGET_PREFERENCES: WidgetPreferences = {
   resetRiskManualEnabled: false,
   locked: false,
   alwaysOnTop: true,
-  stayExpanded: true,
+  stayExpanded: false,
   pinnedProvider: "codex",
   providerOrder: DEFAULT_PROVIDER_ORDER,
   autoRotateSeconds: 12,
@@ -62,7 +62,7 @@ export function effectiveCompactLayout(preferences: WidgetPreferences, provider:
 }
 
 export function effectiveStayExpanded(preferences: WidgetPreferences): boolean {
-  return preferences.stayExpanded && !preferences.codexFocusMode;
+  return preferences.stayExpanded;
 }
 
 const providerSet = new Set<ProviderId>(DEFAULT_PROVIDER_ORDER);

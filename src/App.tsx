@@ -22,7 +22,7 @@ import { ControlCenter, type ControlCenterPage } from "./components/ControlCente
 import { InlineUpdate } from "./components/InlineUpdate";
 import { EMPTY_UPDATE_STATE } from "./components/UpdatePanel";
 import type { UpdateViewState } from "./components/UpdatePanel";
-import { createAutomaticBackup, exportAppData, fetchCodexResetForecast, fetchSnapshots, getAppDiagnostics, getAutostartEnabled, getPreferences, getRuntimeState, getVolcengineDiagnostics, getWidgetCorner, importAppData, isTauri, listenDesktopEvents, openControlCenterWindow, openExternalUrl, reconnectVolcengine, reportPreviewMetrics, resizeWidgetToContent, restoreLatestBackup, sendDesktopNotification, updateMenuBarQuotas, setAlwaysOnTop, setAutostartEnabled, setWidgetExpanded, startCapsulePointerDrag, startDragging, updatePreferences, updateRuntimeState } from "./lib/bridge";
+import { createAutomaticBackup, exportAppData, fetchCodexResetForecast, fetchSnapshots, getAppDiagnostics, getAutostartEnabled, getPreferences, getRuntimeState, getVolcengineDiagnostics, getWidgetCorner, importAppData, isTauri, listenDesktopEvents, openControlCenterWindow, openExternalUrl, reconnectVolcengine, reportPreviewMetrics, resizeWidgetToContent, restoreLatestBackup, sendDesktopNotification, updateMenuBarQuotas, setAlwaysOnTop, setAutostartEnabled, setWidgetExpanded, syncCompactWidgetSize, startCapsulePointerDrag, startDragging, updatePreferences, updateRuntimeState } from "./lib/bridge";
 import { checkForAppUpdate, discardAppUpdate, downloadAppUpdate, installAppUpdate, openReleasePage } from "./lib/appUpdate";
 import type { AppUpdateInfo } from "./lib/appUpdate";
 import { copy, nextLanguage, normalizeLanguage } from "./lib/i18n";
@@ -1269,7 +1269,7 @@ export default function App() {
 
   useEffect(() => {
     if (!compact || stayExpanded || controlOpen || controlOpenRef.current || widgetTransitioning.current) return;
-    void setWidgetExpanded(false, compactLayout, undefined, compactCapsuleWidth, compactCapsuleHeight).catch(() => setOperationError("Widget layout resize failed."));
+    void syncCompactWidgetSize(compactLayout, compactCapsuleWidth, compactCapsuleHeight).catch(() => setOperationError("Widget layout resize failed."));
   }, [compact, compactCapsuleHeight, compactCapsuleWidth, compactLayout, controlOpen, stayExpanded]);
 
   useEffect(() => {
@@ -1450,6 +1450,7 @@ export default function App() {
       claudeView={providerFlags.claude ? claudeView : null}
       claudeShared={claudeShared}
       geminiView={providerFlags.gemini ? geminiView : null}
+      onGeminiRefresh={refreshGeminiQuota}
       capsuleCorner={capsuleCorner}
       onClaudeLogin={handleClaudeLogin}
       claudeLogin={claudeLogin}

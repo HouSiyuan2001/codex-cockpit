@@ -255,7 +255,7 @@ impl Default for WidgetPreferences {
             reset_risk_manual_enabled: false,
             locked: false,
             always_on_top: true,
-            stay_expanded: true,
+            stay_expanded: false,
             pinned_provider: Some("codex".into()),
             provider_order: default_provider_order(),
             auto_rotate_seconds: 12,

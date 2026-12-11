@@ -55,5 +55,8 @@ export function useGeminiQuota(enabled: boolean) {
   }, [enabled, localReadable]);
   const preferShared = enabled && !localReadable && shared
     && (!quota?.gemini && !quota?.claudeGpt || Date.parse(shared.observedAt ?? "") > Date.parse(quota.observedAt ?? ""));
-  return { quota: preferShared ? shared : quota, refresh };
+  const displayed = preferShared && quota?.status === "signed_out"
+    ? { ...shared, status: "signed_out" as const, message: quota.message }
+    : preferShared ? shared : quota;
+  return { quota: displayed, refresh };
 }

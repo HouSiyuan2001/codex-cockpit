@@ -260,6 +260,17 @@ describe("Gemini model pools", () => {
     }
   });
 
+  it("shows stale readings and an explicit sign-in control when local authentication expires", () => {
+    const view = buildGeminiCockpitView({ ...geminiQuota, status: "signed_out" }, now);
+    render(<GeminiQuotaCard view={view} language="zh-CN" now={now} />);
+    const gemini = screen.getByRole("group", { name: "Gemini 72%" });
+    expect(within(gemini).getByRole("button", { name: "登录 Antigravity" })).toBeInTheDocument();
+    expect(within(gemini).getByText("待更新")).toBeInTheDocument();
+    const shared = screen.getByRole("group", { name: "Gemini · Claude / GPT 64%" });
+    expect(within(shared).getByText("待更新")).toHaveAttribute("title", expect.stringContaining("上次读取"));
+    expect(screen.queryByText("LIVE")).not.toBeInTheDocument();
+  });
+
   it("distinguishes a measured full 5h allowance from an epoch placeholder in the cards and capsule", () => {
     const placeholder = { remainingPercent: 100, resetsAt: "1970-01-01T00:00:00Z" };
     const view = buildGeminiCockpitView({

@@ -355,6 +355,12 @@ export async function fetchGeminiUsage(days = 35): Promise<ClaudeUsageReport> {
   return invoke<ClaudeUsageReport>("get_gemini_usage", { days });
 }
 
+export async function signInToAntigravity(): Promise<void> {
+  if (!isTauri()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("sign_in_to_antigravity");
+}
+
 /** Google Antigravity quota pools, read-only; the browser preview uses synthetic data. */
 export async function fetchGeminiQuota(manual = false): Promise<GeminiQuota> {
   if (!isTauri()) {
@@ -623,7 +629,15 @@ export function startDragging(): Promise<void> {
   return widgetDrag;
 }
 
+export function syncCompactWidgetSize(compactLayout: WindowCompactLayout, compactWidth?: number, compactHeight?: number): Promise<void> {
+  return applyWidgetLayout(false, compactLayout, undefined, compactWidth, compactHeight, false);
+}
+
 export function setWidgetExpanded(expanded: boolean, compactLayout: WindowCompactLayout = "float", contentHeight?: number, compactWidth?: number, compactHeight?: number): Promise<void> {
+  return applyWidgetLayout(expanded, compactLayout, contentHeight, compactWidth, compactHeight, true);
+}
+
+function applyWidgetLayout(expanded: boolean, compactLayout: WindowCompactLayout, contentHeight: number | undefined, compactWidth: number | undefined, compactHeight: number | undefined, transition: boolean): Promise<void> {
   if (!isTauri() || controlCenterOwnsWindow) return Promise.resolve();
   const intent = ++widgetIntent;
   ++widgetResizeIntent;
@@ -639,7 +653,7 @@ export function setWidgetExpanded(expanded: boolean, compactLayout: WindowCompac
         ...(Number.isFinite(compactHeight) && (compactHeight ?? 0) > 0 ? { compactHeight } : {}),
       };
       try {
-        if (usesWidgetMorph()) {
+        if (transition && usesWidgetMorph()) {
           const geometry = await invokeWidgetCommand<WidgetMorphGeometry | null>("collapse_widget", {
             compactLayout, preview: true,
             ...sizePatch,
@@ -648,11 +662,14 @@ export function setWidgetExpanded(expanded: boolean, compactLayout: WindowCompac
           await animateWidgetMorph(geometry, false);
           if (intent !== widgetIntent) return;
         }
-        await invokeWidgetCommand("collapse_widget", {
+        const geometry = await invokeWidgetCommand<WidgetMorphGeometry | null>("collapse_widget", {
           compactLayout,
           ...(usesWidgetMorph() ? { compositorMotion: true } : {}),
           ...sizePatch,
         });
+        if (geometry?.frameTicket != null) {
+          await invokeWidgetCommand("reveal_widget_frame", { frameTicket: geometry.frameTicket });
+        }
       } finally {
         if (intent === widgetIntent) widgetAnchorWorkArea = null;
       }

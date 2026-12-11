@@ -7,7 +7,7 @@ import App from "./App";
 import { EMPTY_RUNTIME_STATE } from "./lib/activity";
 import { DEFAULT_WIDGET_PREFERENCES } from "./lib/preferences";
 import type { ClaudeQuota, CockpitMode, ComfortFeedbackRecord, ProviderSnapshot, ResetForecast, ResetWatch, RuntimeState } from "./types";
-import { fetchCodexResetForecast, fetchWebsiteResetProbability, setWidgetExpanded, openControlCenterWindow, openExternalUrl, closeControlCenterWindow, listenDesktopEvents } from "./lib/bridge";
+import { fetchCodexResetForecast, fetchWebsiteResetProbability, setWidgetExpanded, syncCompactWidgetSize, openControlCenterWindow, openExternalUrl, closeControlCenterWindow, listenDesktopEvents } from "./lib/bridge";
 import type { TokeiUsage } from "./lib/tokeiUsage";
 import { savePersonPlan, planDateKey } from "./lib/personPlanSync";
 import { checkForAppUpdate, discardAppUpdate, downloadAppUpdate, installAppUpdate, type AppUpdateInfo } from "./lib/appUpdate";
@@ -138,6 +138,7 @@ vi.mock("./lib/bridge", () => ({
   setAlwaysOnTop: vi.fn(async () => DEFAULT_WIDGET_PREFERENCES),
   setAutostartEnabled: vi.fn(async (enabled: boolean) => enabled),
   setWidgetExpanded: vi.fn(async () => undefined),
+  syncCompactWidgetSize: vi.fn(async () => undefined),
   startDragging: vi.fn(async () => undefined),
   updatePreferences: vi.fn(async () => undefined),
   updateRuntimeState: (...args: unknown[]) => mocks.updateRuntimeState(...args),
@@ -219,6 +220,7 @@ beforeEach(() => {
   vi.mocked(installAppUpdate).mockReset().mockResolvedValue(undefined);
   vi.mocked(closeControlCenterWindow).mockReset().mockResolvedValue(undefined);
   vi.mocked(setWidgetExpanded).mockClear();
+  vi.mocked(syncCompactWidgetSize).mockClear();
   vi.mocked(openControlCenterWindow).mockClear();
   vi.mocked(savePersonPlan).mockReset().mockResolvedValue(undefined);
   vi.mocked(fetchCodexResetForecast).mockReset().mockResolvedValue(null);
@@ -685,19 +687,28 @@ describe("App control surface regressions", () => {
   });
 
   it.each([false, true])("honors stayExpanded=%s on explicit close and collapses at most once", async (stayExpanded) => {
-    mocks.getPreferences.mockResolvedValue({ ...DEFAULT_WIDGET_PREFERENCES, stayExpanded, codexFocusMode: false });
-    await expandApp();
+    mocks.getPreferences.mockResolvedValue({
+      ...DEFAULT_WIDGET_PREFERENCES, stayExpanded, codexFocusMode: true, geminiEnabled: true, cockpitMode: "ai",
+    });
+    if (stayExpanded) {
+      render(<App />);
+      await screen.findByRole("button", { name: "leave widget" });
+    } else {
+      await expandApp();
+    }
     await waitFor(() => expect(vi.mocked(setWidgetExpanded).mock.calls.some(call => call[0] === true)).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "leave then open control" }));
     await waitFor(() => expect(openControlCenterWindow).toHaveBeenCalledOnce());
     vi.mocked(setWidgetExpanded).mockClear();
+    vi.mocked(syncCompactWidgetSize).mockClear();
 
     fireEvent.click(screen.getByRole("button", { name: "close control" }));
 
     await waitFor(() => expect(closeControlCenterWindow).toHaveBeenCalledOnce());
     if (!stayExpanded) expect(await screen.findByRole("button", { name: "expand" })).toBeInTheDocument();
     await new Promise(resolve => setTimeout(resolve, 100));
-    expect(vi.mocked(setWidgetExpanded).mock.calls.filter(call => call[0] === false)).toHaveLength(stayExpanded ? 0 : 1);
+    expect(vi.mocked(syncCompactWidgetSize)).toHaveBeenCalledTimes(stayExpanded ? 0 : 1);
+    expect(vi.mocked(setWidgetExpanded).mock.calls.filter(call => call[0] === false)).toHaveLength(0);
     if (stayExpanded) expect(screen.queryByRole("button", { name: "expand" })).not.toBeInTheDocument();
   });
 });

@@ -87,8 +87,12 @@ describe("Gemini quota view mapping", () => {
     const stale = buildGeminiCockpitView(sampleQuota({ status: "stale" }), now);
     expect(stale.geminiFiveHour.remaining).toBe(84);
 
+    const signedOut = buildGeminiCockpitView(sampleQuota({ status: "signed_out" }), now);
+    expect(signedOut.geminiFiveHour.remaining).toBe(84);
+    expect(signedOut.observedAt).toBe(sampleQuota().observedAt);
+
     for (const status of ["unavailable", "signed_out"] as const) {
-      const missing = buildGeminiCockpitView(sampleQuota({ status }), now);
+      const missing = buildGeminiCockpitView(sampleQuota({ status, gemini: null, claudeGpt: null }), now);
       expect(missing.geminiFiveHour.remaining).toBeNull();
       expect(missing.geminiWeekly.remaining).toBeNull();
       expect(missing.sharedFiveHour.remaining).toBeNull();

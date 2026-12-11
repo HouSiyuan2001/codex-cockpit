@@ -4996,6 +4996,7 @@ textarea {
   padding-inline-start: calc(12px + var(--gemini-grid-gap) / 2);
 }
 .gemini-quota-card .codex-ring-header { flex-wrap: wrap; row-gap: 3px; }
+.gemini-quota-auth { display: inline-flex; align-items: center; gap: 4px; }
 .gemini-quota-card .codex-ring-header > span { min-width: 0; overflow-wrap: anywhere; }
 .usage-source-option--gemini.is-active {
   color: var(--p-navy);

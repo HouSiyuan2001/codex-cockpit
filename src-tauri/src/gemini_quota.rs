@@ -1,7 +1,7 @@
 //! Google Antigravity quota pools (`Gemini Models` and
 //! `Claude and GPT models`), each with a 5-hour and weekly remaining balance.
 //!
-//! Antigravity's CLI status-line hook and /usage command supply quota buckets.
+//! Antigravity's CLI status-line hook and usage command supply quota buckets.
 //! The hook persists only the parsed quotas and observation time, never the
 //! raw payload, which can contain identifying session and account metadata.
 use chrono::{DateTime, Utc};
@@ -21,6 +21,17 @@ const MIN_MANUAL_REFRESH: Duration = Duration::from_secs(10);
 const FAILURE_BACKOFF: Duration = Duration::from_secs(55);
 const STATUSLINE_FRESHNESS_MINUTES: i64 = 15;
 const QUOTA_POLL_MINUTES: i64 = 5;
+const VERSION_ARGS: &[&str] = &["--version"];
+const LOGIN_ARGS: &[&str] = &["login", "--status"];
+const USAGE_ARGS: &[&str] = &["usage", "--json"];
+type QuotaError = (&'static str, &'static str);
+const SIGN_IN_REQUIRED: QuotaError = ("signed_out", "Antigravity sign-in is required.");
+const STATUS_UNAVAILABLE: QuotaError = ("unavailable", "Could not check Antigravity login.");
+const UNSUPPORTED_CLI: QuotaError = (
+    "unavailable",
+    "Background Antigravity quota refresh requires CLI 1.5.28 or later.",
+);
+const USAGE_UNAVAILABLE: QuotaError = ("unavailable", "Could not read Antigravity quota.");
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -49,13 +60,17 @@ pub struct GeminiQuota {
 }
 
 impl GeminiQuota {
+    fn observed_time(&self) -> Option<DateTime<Utc>> {
+        self.observed_at.as_deref()?.parse().ok()
+    }
+
     pub fn failure(status: &'static str, message: &'static str) -> Self {
         Self {
             status,
             gemini: None,
             claude_gpt: None,
             plan: None,
-            observed_at: Some(Utc::now().to_rfc3339()),
+            observed_at: None,
             message: Some(message),
         }
     }
@@ -69,10 +84,9 @@ struct QuotaState {
     last_attempt: Option<(Instant, DateTime<Utc>)>,
     last_result: Option<GeminiQuota>,
     backoff_until: Option<Instant>,
-    idle_probe_attempted: [bool; 2],
-    refresh_after_probe: bool,
 }
 
+static LOGIN: Mutex<()> = Mutex::const_new(());
 static STATE: Mutex<Option<QuotaState>> = Mutex::const_new(None);
 
 fn clamp_percent(value: &Value) -> Option<f64> {
@@ -266,73 +280,126 @@ fn agy_command() -> Command {
     command
 }
 
-async fn read_cli_output(mut command: Command) -> Option<Vec<u8>> {
-    let mut child = command.spawn().ok()?;
-    let mut output = Vec::new();
+struct CliOutput {
+    status: std::process::ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+impl CliOutput {
+    fn signed_out(&self) -> bool {
+        self.status.code() == Some(1)
+            && [&self.stdout, &self.stderr].into_iter().any(|bytes| {
+                String::from_utf8_lossy(bytes)
+                    .lines()
+                    .any(|line| line.to_ascii_lowercase().contains("not signed in"))
+            })
+    }
+}
+
+async fn read_cli_output(mut command: Command) -> Option<CliOutput> {
+    let mut child = command.stderr(Stdio::piped()).spawn().ok()?;
     let mut stdout = child.stdout.take()?.take(MAX_FIXTURE_BYTES + 1);
+    let mut stderr = child.stderr.take()?.take(MAX_FIXTURE_BYTES + 1);
+    let mut output = Vec::new();
+    let mut errors = Vec::new();
     let status = tokio::time::timeout(Duration::from_secs(20), async {
-        stdout.read_to_end(&mut output).await.ok()?;
-        if output.len() as u64 > MAX_FIXTURE_BYTES {
+        tokio::try_join!(
+            stdout.read_to_end(&mut output),
+            stderr.read_to_end(&mut errors)
+        )
+        .ok()?;
+        if output.len() as u64 > MAX_FIXTURE_BYTES || errors.len() as u64 > MAX_FIXTURE_BYTES {
             return None;
         }
         child.wait().await.ok()
     })
     .await
     .ok()??;
-    if !status.success() {
-        return None;
-    }
-    Some(output)
+    Some(CliOutput {
+        status,
+        stdout: output,
+        stderr: errors,
+    })
 }
 
-async fn refresh_cli_quota() -> Option<GeminiQuota> {
+fn supports_login_status(output: &[u8]) -> Option<bool> {
+    let version = std::str::from_utf8(output)
+        .ok()?
+        .trim()
+        .trim_start_matches('v');
+    let mut parts = version.splitn(3, '.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts
+        .next()?
+        .split(['-', '+'])
+        .next()?
+        .parse::<u64>()
+        .ok()?;
+    Some((major, minor, patch) >= (1, 5, 28))
+}
+
+async fn refresh_cli_quota() -> Result<GeminiQuota, QuotaError> {
+    refresh_with_cli(|args| {
+        let mut command = agy_command();
+        command.args(args);
+        read_cli_output(command)
+    })
+    .await
+}
+
+async fn refresh_with_cli<F, Fut>(mut run: F) -> Result<GeminiQuota, QuotaError>
+where
+    F: FnMut(&'static [&'static str]) -> Fut,
+    Fut: std::future::Future<Output = Option<CliOutput>>,
+{
+    // Older CLI builds are not safe to invoke with a login flag they may ignore.
+    let version = run(VERSION_ARGS).await.ok_or(STATUS_UNAVAILABLE)?;
+    if !version.status.success() || supports_login_status(&version.stdout) != Some(true) {
+        return Err(UNSUPPORTED_CLI);
+    }
+    let login = run(LOGIN_ARGS).await.ok_or(STATUS_UNAVAILABLE)?;
+    if login.signed_out() {
+        return Err(SIGN_IN_REQUIRED);
+    }
+    if !login.status.success() {
+        return Err(STATUS_UNAVAILABLE);
+    }
+
+    // Do not fall back to the interactive inference command, including at 5h reset.
+    let usage = run(USAGE_ARGS).await.ok_or(USAGE_UNAVAILABLE)?;
+    if usage.signed_out() {
+        return Err(SIGN_IN_REQUIRED);
+    }
+    if !usage.status.success() {
+        return Err(USAGE_UNAVAILABLE);
+    }
+    let payload = serde_json::from_slice(&usage.stdout).map_err(|_| USAGE_UNAVAILABLE)?;
+    parse_usage_command(&payload, Utc::now()).ok_or(USAGE_UNAVAILABLE)
+}
+
+pub async fn sign_in() -> Result<(), String> {
+    if crate::credentials_disabled_for_preview() {
+        return Err("Antigravity sign-in is disabled in preview.".into());
+    }
+    let _login = LOGIN
+        .try_lock()
+        .map_err(|_| "Antigravity sign-in is already open.")?;
     let mut command = agy_command();
-    command.args([
-        "--print",
-        "/usage",
-        "--output-format",
-        "json",
-        "--print-timeout",
-        "15s",
-        "--settings",
-        r#"{"disableSlashCommands":false,"useG1Credits":false}"#,
-    ]);
-    let output = read_cli_output(command).await?;
-    parse_usage_command(&serde_json::from_slice(&output).ok()?, Utc::now())
-}
-
-// Keep the probe in the affected subscription pool. Check the CLI catalog
-// first because unavailable model IDs can fall back to the user's default.
-const IDLE_PROBE_MODELS: [&[&str]; 2] = [
-    &["gemini-3.8-flash-low", "gemini-3.5-flash-low"],
-    &["gpt-oss-120b-medium"],
-];
-
-async fn send_idle_window_probes(probes: [bool; 2]) -> Option<()> {
-    let mut models = agy_command();
-    models.arg("models");
-    let available = read_cli_output(models).await?;
-    let available = std::str::from_utf8(&available).ok()?;
-    for (needed, candidates) in probes.into_iter().zip(IDLE_PROBE_MODELS) {
-        let model = candidates.iter().find(|&&id| {
-            available
-                .lines()
-                .any(|line| line.split_once('\t').is_some_and(|(name, _)| name == id))
-        });
-        if !needed {
-            continue;
-        }
-        if let Some(model) = model {
-            let mut command = agy_command();
-            command.args([
-                "--model", model, "--disable-slash-commands", "--print", "Hi. Reply with one word without using any tools.",
-                "--output-format", "json", "--print-timeout", "15s", "--settings",
-                r#"{"modelProvider":"","useG1Credits":false,"agentMode":"","toolPermission":"strict","allowNonWorkspaceAccess":false,"statusLine":{"enabled":false},"title":{"enabled":false}}"#,
-            ]);
-            let _ = read_cli_output(command).await;
-        }
+    command.arg("login").stdout(Stdio::null());
+    let status = tokio::time::timeout(Duration::from_secs(300), command.status())
+        .await
+        .map_err(|_| "Antigravity sign-in timed out.")?
+        .map_err(|_| "Could not launch Antigravity CLI.")?;
+    if !status.success() {
+        return Err("Antigravity sign-in did not complete.".into());
     }
-    Some(())
+    if let Some(state) = STATE.lock().await.as_mut() {
+        state.last_attempt = None;
+        state.backoff_until = None;
+    }
+    Ok(())
 }
 
 fn read_synthetic_fixture(path: &Path) -> Result<GeminiQuota, (&'static str, &'static str)> {
@@ -388,9 +455,7 @@ impl QuotaState {
         latest: Option<&GeminiQuota>,
         now: DateTime<Utc>,
     ) -> bool {
-        let observed = latest
-            .and_then(|quota| quota.observed_at.as_deref())
-            .and_then(|value| DateTime::parse_from_rfc3339(value).ok());
+        let observed = latest.and_then(GeminiQuota::observed_time);
         manual
             || observed.is_none_or(|time| {
                 now.signed_duration_since(time) >= chrono::Duration::minutes(QUOTA_POLL_MINUTES)
@@ -407,61 +472,11 @@ impl QuotaState {
             .any(|reset| reset.timestamp() > 0 && reset <= now)
     }
 
-    fn idle_windows(quota: &GeminiQuota) -> [bool; 2] {
-        [&quota.gemini, &quota.claude_gpt].map(|pool| {
-            let Some(pool) = pool.as_ref() else {
-                return false;
-            };
-            pool.weekly.as_ref().is_some_and(|week| {
-                // A placeholder for the whole pool does not establish an available subscription.
-                week.remaining_percent > 0.0
-                    && week
-                        .resets_at
-                        .as_deref()
-                        .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
-                        .is_none_or(|reset| reset.timestamp() > 0)
-            }) && pool.five_hour.as_ref().is_some_and(|window| {
-                window.remaining_percent == 100.0
-                    && window
-                        .resets_at
-                        .as_deref()
-                        .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
-                        .is_none_or(|reset| reset.timestamp() <= 0)
-            })
-        })
-    }
-
-    fn observe_active_windows(&mut self, quota: &GeminiQuota, now: DateTime<Utc>) {
-        for (attempted, pool) in self
-            .idle_probe_attempted
-            .iter_mut()
-            .zip([&quota.gemini, &quota.claude_gpt])
-        {
-            if pool
-                .as_ref()
-                .and_then(|pool| pool.five_hour.as_ref()?.resets_at.as_deref())
-                .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
-                .is_some_and(|reset| reset > now)
-            {
-                *attempted = false;
-            }
-        }
-    }
-
-    fn pending_idle_probes(&self, quota: &GeminiQuota) -> [bool; 2] {
-        let [gemini, shared] = Self::idle_windows(quota);
-        [
-            gemini && !self.idle_probe_attempted[0],
-            shared && !self.idle_probe_attempted[1],
-        ]
-    }
-
-    fn begin_idle_probes(&mut self, quota: &GeminiQuota) -> [bool; 2] {
-        let probes = self.pending_idle_probes(quota);
-        for (attempted, probe) in self.idle_probe_attempted.iter_mut().zip(probes) {
-            *attempted |= probe;
-        }
-        probes
+    fn failure_newer_than(&self, observation: &GeminiQuota) -> Option<GeminiQuota> {
+        let (_, attempted_at) = self.last_attempt?;
+        let result = self.last_result.as_ref()?;
+        (result.status != "ok" && observation.observed_time()? <= attempted_at)
+            .then(|| result.clone())
     }
 
     fn cached_result(
@@ -491,19 +506,17 @@ impl QuotaState {
             Ok(quota) => {
                 if quota.status == "ok" {
                     self.last_good = Some(quota.clone());
-                } else if quota.status == "signed_out" {
-                    self.last_good = None;
                 }
                 self.backoff_until = None;
                 quota
             }
-            Err(("signed_out", message)) => {
-                self.last_good = None;
-                GeminiQuota::failure("signed_out", message)
-            }
             Err((status, message)) => match &self.last_good {
                 Some(good) => GeminiQuota {
-                    status: "stale",
+                    status: if status == "signed_out" {
+                        "signed_out"
+                    } else {
+                        "stale"
+                    },
                     message: Some(message),
                     ..good.clone()
                 },
@@ -753,7 +766,11 @@ fn read_statusline_quota(now: DateTime<Utc>) -> Option<GeminiQuota> {
     parse_quota(&raw, observed)
 }
 
-pub async fn fetch(manual: bool, auto_refresh: bool) -> GeminiQuota {
+pub async fn fetch(
+    manual: bool,
+    auto_refresh: bool,
+    saved: impl FnOnce() -> Option<crate::gemini_quota_sync::Snapshot>,
+) -> GeminiQuota {
     let mut guard = STATE.lock().await;
     let state = guard.get_or_insert_with(QuotaState::default);
     let now = Instant::now();
@@ -774,71 +791,46 @@ pub async fn fetch(manual: bool, auto_refresh: bool) -> GeminiQuota {
         state.statusline_registered = register_statusline();
     }
 
+    // Only read the persisted sample on startup. Its original timestamp is kept
+    // and authentication must be checked before it can be superseded.
+    if state.last_attempt.is_none() && state.last_good.is_none() {
+        state.last_good = saved().map(|snapshot| GeminiQuota {
+            status: "stale",
+            gemini: snapshot.gemini,
+            claude_gpt: snapshot.claude_gpt,
+            plan: None,
+            observed_at: Some(snapshot.observed_at.to_rfc3339()),
+            message: None,
+        });
+    }
     let latest = read_statusline_quota(wall_time)
         .into_iter()
         .chain(state.last_good.clone())
-        .max_by_key(|quota| {
-            quota
-                .observed_at
-                .as_deref()
-                .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
-        });
-    if let Some(quota) = latest.as_ref().filter(|quota| quota.status == "ok") {
-        state.observe_active_windows(quota, wall_time);
-    }
-    let query_cli = QuotaState::should_query_cli(manual, auto_refresh, latest.as_ref(), wall_time)
-        || (auto_refresh
-            && (state.refresh_after_probe
-                || latest
-                    .as_ref()
-                    .is_some_and(|quota| state.pending_idle_probes(quota).contains(&true))));
-    if query_cli {
-        if let Some(cached) = state.cached_result(now, wall_time, manual) {
-            return cached;
+        .max_by_key(|quota| (quota.observed_time(), quota.status == "ok"));
+    let query_cli = latest.as_ref().is_some_and(|quota| quota.status == "stale")
+        || QuotaState::should_query_cli(manual, auto_refresh, latest.as_ref(), wall_time);
+    if let Some(mut quota) = latest.as_ref().filter(|_| !query_cli).cloned() {
+        if let Some(failure) = state.failure_newer_than(&quota) {
+            return failure;
         }
-        state.last_attempt = Some((now, wall_time));
-        if let Some(quota) = refresh_cli_quota().await {
-            state.refresh_after_probe = false;
-            state.observe_active_windows(&quota, Utc::now());
-            if auto_refresh {
-                let probes = state.begin_idle_probes(&quota);
-                if probes.contains(&true) {
-                    let _ = send_idle_window_probes(probes).await;
-                    state.refresh_after_probe = true;
-                }
-            }
-            let expired = QuotaState::has_expired_five_hour(&quota, Utc::now());
-            let result = state.finish_attempt(Ok(quota));
-            if expired {
-                state.backoff_until = Some(Instant::now() + FAILURE_BACKOFF);
-            }
-            return result;
-        }
-    }
-
-    let result = if let Some(mut quota) = latest {
-        let stale = query_cli
-            || QuotaState::has_expired_window(&quota, wall_time)
-            || quota
-                .observed_at
-                .as_deref()
-                .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
-                .is_some_and(|observed| {
-                    wall_time.signed_duration_since(observed)
-                        > chrono::Duration::minutes(STATUSLINE_FRESHNESS_MINUTES)
-                });
-        if stale {
+        if QuotaState::has_expired_window(&quota, wall_time) {
             quota.status = "stale";
             quota.message = Some("Antigravity quota snapshot is stale.");
         }
-        state.finish_attempt(Ok(quota))
-    } else {
-        state.finish_attempt(Err((
-            "unavailable",
-            "Waiting for an Antigravity CLI quota snapshot.",
-        )))
-    };
-    if query_cli {
+        return state.finish_attempt(Ok(quota));
+    }
+    if let Some(cached) = state.cached_result(now, wall_time, manual) {
+        return cached;
+    }
+
+    state.last_good = latest;
+    state.last_attempt = Some((now, wall_time));
+    let outcome = refresh_cli_quota().await;
+    let back_off = outcome.as_ref().map_or(true, |quota| {
+        QuotaState::has_expired_five_hour(quota, Utc::now())
+    });
+    let result = state.finish_attempt(outcome);
+    if back_off {
         state.backoff_until = Some(Instant::now() + FAILURE_BACKOFF);
     }
     result
@@ -1015,31 +1007,8 @@ mod tests {
                 ] }
             ] } }
         });
-        let mut unsupported = payload.clone();
-        unsupported["command"]["data"]["groups"][1]["buckets"][1] = serde_json::json!({
-            "id": "3p-weekly", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"
-        });
-        let unsupported = parse_usage_command(&unsupported, now).unwrap();
-        assert_eq!(QuotaState::idle_windows(&unsupported), [false, false]);
-
         let quota = parse_usage_command(&payload, now).unwrap();
         assert!(!QuotaState::has_expired_window(&quota, now));
-        let mut state = QuotaState::default();
-        assert_eq!(state.pending_idle_probes(&quota), [false, true]);
-        assert_eq!(state.begin_idle_probes(&quota), [false, true]);
-        assert_eq!(state.begin_idle_probes(&quota), [false, false]);
-        let mut active = quota.clone();
-        active
-            .claude_gpt
-            .as_mut()
-            .unwrap()
-            .five_hour
-            .as_mut()
-            .unwrap()
-            .resets_at = Some((now + chrono::Duration::hours(1)).to_rfc3339());
-        state.observe_active_windows(&active, now);
-        assert_eq!(state.pending_idle_probes(&active), [false, false]);
-        assert_eq!(state.pending_idle_probes(&quota), [false, true]);
         let expired = now + chrono::Duration::hours(1);
         assert!(!QuotaState::should_query_cli(
             false,
@@ -1112,8 +1081,92 @@ mod tests {
         assert!(parse_quota(&serde_json::json!({"unexpected": true}), "now".into()).is_none());
     }
 
+    #[tokio::test]
+    async fn never_reads_usage_when_login_is_missing_or_unverified() {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt;
+        let failed = std::process::ExitStatus::from_raw(if cfg!(windows) { 1 } else { 1 << 8 });
+
+        for (error, expected) in [
+            (
+                "Error: not signed in; run 'agy login' to sign in",
+                SIGN_IN_REQUIRED,
+            ),
+            ("Error: temporary auth failure", STATUS_UNAVAILABLE),
+            ("Error: unknown flag --status", STATUS_UNAVAILABLE),
+        ] {
+            let result = refresh_with_cli(|args| {
+                if args == VERSION_ARGS {
+                    return std::future::ready(Some(CliOutput {
+                        status: std::process::ExitStatus::from_raw(0),
+                        stdout: b"1.5.28\n".to_vec(),
+                        stderr: Vec::new(),
+                    }));
+                }
+                assert_eq!(args, ["login", "--status"]);
+                std::future::ready(Some(CliOutput {
+                    status: failed,
+                    stdout: Vec::new(),
+                    stderr: error.as_bytes().to_vec(),
+                }))
+            })
+            .await;
+            assert_eq!(result, Err(expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn older_cli_never_receives_the_background_login_command() {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt;
+        let result = refresh_with_cli(|args| {
+            assert_eq!(args, VERSION_ARGS);
+            std::future::ready(Some(CliOutput {
+                status: std::process::ExitStatus::from_raw(0),
+                stdout: b"1.5.27".to_vec(),
+                stderr: Vec::new(),
+            }))
+        })
+        .await;
+        assert_eq!(result, Err(UNSUPPORTED_CLI));
+    }
+
+    #[tokio::test]
+    async fn reads_only_the_quota_subcommand_after_verified_login() {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt;
+        let success = std::process::ExitStatus::from_raw(0);
+        let mut calls = Vec::new();
+        let result = refresh_with_cli(|args| {
+            calls.push(args);
+            let stdout = match args {
+                VERSION_ARGS => b"1.5.28".to_vec(),
+                USAGE_ARGS => br#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"3p-weekly","remaining_fraction":0.76}]}]}}}"#.to_vec(),
+                _ => Vec::new(),
+            };
+            std::future::ready(Some(CliOutput { status: success, stdout, stderr: Vec::new() }))
+        }).await;
+        assert_eq!(calls, [VERSION_ARGS, LOGIN_ARGS, USAGE_ARGS]);
+        assert_eq!(
+            result
+                .unwrap()
+                .claude_gpt
+                .unwrap()
+                .weekly
+                .unwrap()
+                .remaining_percent,
+            76.0
+        );
+    }
+
     #[test]
-    fn preserves_last_good_as_stale_and_clears_on_signed_out() {
+    fn preserves_last_good_and_its_observation_time_on_signed_out() {
         let started = Instant::now();
         let observed = "2026-11-26T05:00:00Z".parse::<DateTime<Utc>>().unwrap();
         let good = parse_quota(
@@ -1137,8 +1190,12 @@ mod tests {
 
         let signed_out = state.finish_attempt(Err(("signed_out", "Sign in required.")));
         assert_eq!(signed_out.status, "signed_out");
-        assert!(signed_out.gemini.is_none());
-        assert!(state.last_good.is_none());
+        assert!(signed_out.gemini.is_some());
+        assert_eq!(signed_out.observed_at, Some(observed.to_rfc3339()));
+        let mut snapshot = state.last_good.clone().unwrap();
+        assert_eq!(state.failure_newer_than(&snapshot), Some(signed_out));
+        snapshot.observed_at = Some((observed + chrono::Duration::seconds(1)).to_rfc3339());
+        assert!(state.failure_newer_than(&snapshot).is_none());
     }
 
     #[test]

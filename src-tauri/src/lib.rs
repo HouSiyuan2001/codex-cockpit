@@ -312,7 +312,7 @@ fn finish_widget_motion(
     to: WidgetRect,
     generation: &AtomicU64,
     ticket: u64,
-    compositor_motion: bool,
+    compositor_motion: Option<WidgetMode>,
     preview: bool,
 ) -> Result<Option<WidgetMorphGeometry>, String> {
     if generation.load(Ordering::SeqCst) != ticket {
@@ -320,8 +320,8 @@ fn finish_widget_motion(
     }
     let mut frame_ticket = None;
     if !preview {
-        if compositor_motion {
-            if to.size.width > from.size.width {
+        if let Some(mode) = compositor_motion {
+            if mode == WidgetMode::Expanded && to.size.width > from.size.width {
                 frame_ticket = mask_widget_frame(window, ticket)?;
             }
             if let Err(error) = apply_compositor_bounds(window, to) {
@@ -1016,11 +1016,20 @@ async fn get_gemini_quota(
     let auto_refresh = state.preferences.lock().is_ok_and(|preferences| {
         preferences.gemini_enabled && preferences.auto_refresh_five_hour_quota
     });
-    let quota = gemini_quota::fetch(manual.unwrap_or(false), auto_refresh).await;
-    if let Ok(data) = app_config_dir(&app) {
+    let data = app_config_dir(&app).ok();
+    let quota = gemini_quota::fetch(manual.unwrap_or(false), auto_refresh, || {
+        data.as_deref().and_then(gemini_quota_sync::latest)
+    })
+    .await;
+    if let Some(data) = data {
         let _ = gemini_quota_sync::remember(&data, &quota);
     }
     Ok(quota)
+}
+
+#[tauri::command]
+async fn sign_in_to_antigravity() -> Result<(), String> {
+    gemini_quota::sign_in().await
 }
 
 fn preview_metrics_path() -> Option<PathBuf> {
@@ -2080,7 +2089,9 @@ fn expand_widget(
             },
             &state.transition_generation,
             ticket,
-            compositor_motion.unwrap_or(false),
+            compositor_motion
+                .unwrap_or(false)
+                .then_some(WidgetMode::Expanded),
             false,
         );
     };
@@ -2148,7 +2159,9 @@ fn expand_widget(
         expanded_rect,
         &state.transition_generation,
         ticket,
-        compositor_motion.unwrap_or(false),
+        compositor_motion
+            .unwrap_or(false)
+            .then_some(WidgetMode::Expanded),
         false,
     )
 }
@@ -3237,7 +3250,9 @@ fn collapse_widget(
             },
             &state.transition_generation,
             ticket,
-            compositor_motion.unwrap_or(false),
+            compositor_motion
+                .unwrap_or(false)
+                .then_some(WidgetMode::Collapsed),
             preview.unwrap_or(false),
         );
     };
@@ -3297,7 +3312,7 @@ fn collapse_widget(
             collapsed_rect,
             &state.transition_generation,
             ticket,
-            false,
+            None,
             true,
         );
     }
@@ -3322,7 +3337,9 @@ fn collapse_widget(
         },
         &state.transition_generation,
         ticket,
-        compositor_motion.unwrap_or(false),
+        compositor_motion
+            .unwrap_or(false)
+            .then_some(WidgetMode::Collapsed),
         false,
     )
 }
@@ -4141,6 +4158,7 @@ pub fn run() {
             login_claude_code,
             get_claude_reset_forecast,
             get_gemini_quota,
+            sign_in_to_antigravity,
             quota_tray::set_menu_bar_quotas,
             get_gemini_usage,
             report_preview_metrics,
