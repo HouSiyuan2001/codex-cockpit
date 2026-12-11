@@ -213,11 +213,7 @@ fn default_font_scale() -> f64 {
     1.5
 }
 fn default_font_family() -> String {
-    if cfg!(target_os = "windows") {
-        "system".into()
-    } else {
-        "smiley".into()
-    }
+    "smiley".into()
 }
 fn default_accent_color() -> String {
     "#397ae0".into()
@@ -598,7 +594,7 @@ mod tests {
         )
         .expect("legacy preferences should remain readable");
 
-        assert_eq!(preferences.font_family, super::default_font_family());
+        assert_eq!(preferences.font_family, "smiley");
         assert_eq!(preferences.font_scale, 1.3);
         let normalized = preferences.normalized();
         assert_eq!(normalized.font_family, super::default_font_family());

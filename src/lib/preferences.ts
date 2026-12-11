@@ -1,5 +1,5 @@
 import { DEFAULT_PROVIDER_ORDER, normalizeProviderOrder } from "./providers";
-import { defaultFontFamilyForPlatform, normalizeFontFamily } from "./fonts";
+import { DEFAULT_FONT_FAMILY, normalizeFontFamily } from "./fonts";
 import { normalizeCockpitMode } from "./claudeCockpit";
 import type { ProviderId, WidgetPreferences, WindowCompactLayout } from "../types";
 
@@ -33,7 +33,7 @@ export const DEFAULT_WIDGET_PREFERENCES: WidgetPreferences = {
   expandedLayout: "dashboard",
   colorTheme: "aurora",
   appearanceMode: "light",
-  fontFamily: defaultFontFamilyForPlatform(typeof navigator === "undefined" ? "" : navigator.userAgent),
+  fontFamily: DEFAULT_FONT_FAMILY,
   fontScale: defaultFontScale,
   backgroundBlur: true,
   capsuleLiquidGlass: false,

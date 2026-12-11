@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { UI_FONT_OPTIONS, defaultFontFamilyForPlatform, normalizeFontFamily } from "./fonts";
+import { UI_FONT_OPTIONS, DEFAULT_FONT_FAMILY, normalizeFontFamily } from "./fonts";
 
 describe("UI font choices", () => {
-  it("keeps the five existing choices and adds the PR choices without changing platform defaults", () => {
+  it("offers all supported fonts and defaults to Smiley Sans", () => {
     expect(UI_FONT_OPTIONS.map(option => option.id)).toEqual([
       "system", "codex", "yahei", "smiley", "wenkai", "times", "fz-song",
     ]);
-    expect(defaultFontFamilyForPlatform("Windows NT 10.0")).toBe("system");
-    expect(defaultFontFamilyForPlatform("Macintosh; Intel Mac OS X")).toBe("smiley");
+    expect(DEFAULT_FONT_FAMILY).toBe("smiley");
   });
 
   it("preserves every allowlisted preference and safely rejects arbitrary CSS", () => {

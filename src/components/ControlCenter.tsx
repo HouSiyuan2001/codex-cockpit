@@ -343,7 +343,7 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
               }} /><i /></span>
             </label>
             <label className="minimal-toggle-row">
-              <span><strong>{zh ? "5h 到期补刷" : "5h refresh fallback"}</strong><small>{zh ? "可能消耗少量额度" : "May use a small amount of quota"}</small></span>
+              <span><strong>{zh ? "5h 到期补刷" : "5h refresh fallback"}</strong><small>{zh ? "Codex / Claude 可能消耗少量额度。Gemini 自动只读补刷。" : "Codex / Claude may use quota. Gemini refresh is read-only."}</small></span>
               <span className="switch"><input type="checkbox" checked={preferences.autoRefreshFiveHourQuota}
                 onChange={(event) => updatePreferences({ autoRefreshFiveHourQuota: event.target.checked })} /><i /></span>
             </label>

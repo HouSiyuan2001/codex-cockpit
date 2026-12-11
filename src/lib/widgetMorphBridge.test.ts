@@ -15,24 +15,27 @@ beforeEach(async () => {
 });
 afterEach(() => { delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; });
 
-it("reveals the native frame only after the compositor prepares its first frame", async () => {
-  native.invoke.mockResolvedValueOnce({ from: {}, to: {}, scaleFactor: 1, frameTicket: 42 });
-  native.animate.mockImplementationOnce(async (_geometry, _expanding, reveal) => {
-    expect(native.invoke.mock.calls.some(([command]) => command === "reveal_widget_frame")).toBe(false);
-    await reveal();
-  });
+it("animates expansion after applying visible native bounds", async () => {
+  const geometry = { from: {}, to: {}, scaleFactor: 1 };
+  native.invoke.mockResolvedValueOnce(geometry);
   await setWidgetExpanded(true, "capsule", 560);
-  expect(native.invoke.mock.calls.filter(([command]) => command === "reveal_widget_frame")).toEqual([
-    ["reveal_widget_frame", { frameTicket: 42 }],
-  ]);
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("expand_widget", {
+    compactLayout: "capsule", contentHeight: 560, workArea: null, compositorMotion: true,
+  });
+  expect(native.animate).toHaveBeenCalledExactlyOnceWith(geometry, true);
+  expect(native.invoke.mock.invocationCallOrder[0]).toBeLessThan(native.animate.mock.invocationCallOrder[0]);
 });
 
-it("releases a native frame mask even when the renderer fails", async () => {
-  native.invoke.mockResolvedValueOnce({ from: {}, to: {}, scaleFactor: 1, frameTicket: 43 });
-  native.animate.mockRejectedValueOnce(new Error("renderer stopped"));
-  await expect(setWidgetExpanded(true, "capsule", 560)).rejects.toThrow("renderer stopped");
-  expect(native.invoke).toHaveBeenLastCalledWith("reveal_widget_frame", { frameTicket: 43 });
-  expect(native.clear).toHaveBeenCalledOnce();
+it("releases the docked capsule overlay once the expanded frame is ready", async () => {
+  native.invoke.mockResolvedValueOnce({ from: {}, to: {}, scaleFactor: 1, coverTicket: 42 });
+  native.animate.mockImplementationOnce(async (_geometry, _expanding, release) => {
+    expect(native.invoke).toHaveBeenCalledTimes(1);
+    await release();
+  });
+  await setWidgetExpanded(true, "capsule", 560);
+  expect(native.invoke.mock.calls.filter(([command]) => command === "release_widget_cover")).toEqual([
+    ["release_widget_cover", { coverTicket: 42 }],
+  ]);
 });
 
 it("restores the outgoing surface if the native expansion fails before a reveal ticket exists", async () => {
@@ -84,10 +87,4 @@ it("applies quota-driven compact width changes without morphing or previewing th
     ["collapse_widget", { compactLayout: "capsule", compactWidth: 181, compactHeight: 79, compositorMotion: true }],
     ["collapse_widget", { compactLayout: "capsule", compactWidth: 193, compactHeight: 79, compositorMotion: true }],
   ]);
-});
-
-it("releases a frame ticket returned by a compact resize", async () => {
-  native.invoke.mockResolvedValueOnce({ from: {}, to: {}, scaleFactor: 1, frameTicket: 44 });
-  await syncCompactWidgetSize("capsule", 193, 79);
-  expect(native.invoke).toHaveBeenLastCalledWith("reveal_widget_frame", { frameTicket: 44 });
 });

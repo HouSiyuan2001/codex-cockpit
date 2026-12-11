@@ -10,10 +10,7 @@ export const UI_FONT_OPTIONS = [
   { id: "fz-song", zh: "方正清刻本悦宋", en: "FZ QingKeBenYue Song", localOnly: true },
 ] as const satisfies readonly { id: UiFontFamily; zh: string; en: string; localOnly: boolean }[];
 
-export function defaultFontFamilyForPlatform(userAgent: string): UiFontFamily {
-  // Preserve the existing platform defaults when upgrading older preferences.
-  return /Windows/i.test(userAgent) ? "system" : "smiley";
-}
+export const DEFAULT_FONT_FAMILY: UiFontFamily = "smiley";
 
 export function normalizeFontFamily(value: unknown, fallback: UiFontFamily): UiFontFamily {
   return UI_FONT_OPTIONS.some(option => option.id === value) ? value as UiFontFamily : fallback;

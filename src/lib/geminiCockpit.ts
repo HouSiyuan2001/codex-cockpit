@@ -8,6 +8,7 @@ export interface GeminiWindowView {
   remaining: number | null;
   resetsAt: string | null;
   awaitingRefresh: boolean;
+  lastRemaining?: number;
   placeholderReset?: true;
 }
 
@@ -35,15 +36,16 @@ function buildWindowView(window: GeminiQuotaWindow | null | undefined, readable:
   // An epoch placeholder can come with a default 100% rather than a measured quota.
   const knownReset = Number.isFinite(resetMs);
   if (knownReset && resetMs <= 0) return { ...EMPTY_WINDOW, placeholderReset: true };
+  const remaining = Math.round(Math.max(0, Math.min(100, window.remainingPercent)));
   if (knownReset && resetMs <= now.getTime()) {
     return {
-      remaining: null,
-      resetsAt: null,
+      ...EMPTY_WINDOW,
       awaitingRefresh: true,
+      lastRemaining: remaining,
     };
   }
   return {
-    remaining: Math.round(Math.max(0, Math.min(100, window.remainingPercent))),
+    remaining,
     resetsAt: knownReset ? window.resetsAt : null,
     awaitingRefresh: false,
   };

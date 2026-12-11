@@ -39,56 +39,6 @@ describe("rounded capsule geometry", () => {
 });
 
 describe("visual lifetime", () => {
-  it("releases a ready native viewport promptly when cloaking pauses animation frames", async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal("navigator", { userAgent: "Windows NT 10.0" });
-    Object.assign(window, { __TAURI_INTERNALS__: {} });
-    vi.spyOn(window, "innerWidth", "get").mockReturnValue(528);
-    vi.spyOn(window, "innerHeight", "get").mockReturnValue(568);
-    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
-    document.body.innerHTML = '<div id="root"><main class="quota-card"></main></div>';
-    const effect = { finished: new Promise(() => {}), cancel: vi.fn(), pause: vi.fn(), play: vi.fn(), currentTime: null as number | null };
-    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: () => effect });
-    const reveal = vi.fn(async () => {});
-    const motion = animateWidgetMorph(geometry, true, reveal);
-    await vi.advanceTimersByTimeAsync(40);
-    expect(reveal).toHaveBeenCalledOnce();
-    expect(effect.play).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(400);
-    await motion;
-    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
-  });
-  it("paints a paused first frame and reveals it before playing the tween", async () => {
-    vi.useFakeTimers();
-    document.body.innerHTML = '<div id="root"><main class="quota-card" style="border-radius:28px"></main></div>';
-    const events: string[] = [];
-    const effect = { finished: new Promise(() => {}), cancel: vi.fn(), pause: () => events.push("pause"), play: () => events.push("play"), currentTime: null as number | null };
-    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: () => effect });
-    let release!: () => void;
-    const motion = animateWidgetMorph(geometry, true, () => {
-      events.push("reveal");
-      expect(effect.currentTime).toBe(0);
-      return new Promise<void>(resolve => { release = resolve; });
-    });
-    await vi.advanceTimersByTimeAsync(100);
-    expect(events).toEqual(["pause", "reveal"]);
-    release();
-    await vi.advanceTimersByTimeAsync(400);
-    await motion;
-    expect(events).toEqual(["pause", "reveal", "play"]);
-    expect(effect.cancel).toHaveBeenCalled();
-  });
-
-  it("also reveals an unclipped settled surface when reduced motion skips the tween", async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
-    document.body.innerHTML = '<div id="root"><main class="quota-card"></main></div>';
-    const reveal = vi.fn(async () => { expect(document.documentElement.dataset.widgetMorphActive).toBeUndefined(); });
-    const motion = animateWidgetMorph(geometry, true, reveal);
-    await vi.advanceTimersByTimeAsync(150);
-    await motion;
-    expect(reveal).toHaveBeenCalledOnce();
-  });
   it("keeps the ghost at its screen anchor before native resize/invoke finishes", () => {
     vi.stubGlobal("navigator", { userAgent: "Windows NT 10.0" });
     Object.assign(window, { __TAURI_INTERNALS__: {} });
@@ -142,12 +92,18 @@ describe("visual lifetime", () => {
     expect(document.documentElement.dataset.widgetMorphActive).toBeUndefined();
     expect(cancel).toHaveBeenCalled();
   });
-  it("skips tweens for reduced motion and keeps collapse masked until the capsule is committed", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  it("keeps the final collapse clip until the compact surface is committed", async () => {
     document.body.innerHTML = '<div id="root"><main class="quota-card"><header>Quota</header></main></div>';
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ finished: Promise.resolve(), cancel }));
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+
     await animateWidgetMorph({ ...geometry, from: geometry.to, to: geometry.from }, false);
-    expect(document.documentElement.dataset.widgetMorphSettling).toBe("true");
+
+    expect(document.documentElement.dataset.widgetMorphActive).toBe("true");
+    expect(cancel).not.toHaveBeenCalled();
     clearWidgetMorph();
-    expect(document.documentElement.dataset.widgetMorphSettling).toBeUndefined();
+    expect(cancel).toHaveBeenCalled();
+    expect(document.documentElement.dataset.widgetMorphActive).toBeUndefined();
   });
 });

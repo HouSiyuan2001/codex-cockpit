@@ -7,7 +7,7 @@ export interface WidgetMorphGeometry {
   from: WidgetFrame;
   to: WidgetFrame;
   scaleFactor: number;
-  frameTicket?: number | null;
+  coverTicket?: number;
 }
 
 export interface SurfaceBox { left: number; top: number; width: number; height: number }
@@ -77,7 +77,6 @@ export function clearWidgetMorph(): void {
   ghost = null;
   delete document.documentElement.dataset.widgetMorphPreparing;
   delete document.documentElement.dataset.widgetMorphActive;
-  delete document.documentElement.dataset.widgetMorphSettling;
 }
 
 /** Keep only the tiny outgoing capsule visible while React lays out the
@@ -112,22 +111,9 @@ export function prepareWidgetMorph(): { start: () => void; cancel: () => void } 
   return { start() {}, cancel: clearWidgetMorph };
 }
 
-async function waitForMorphViewport(geometry: WidgetMorphGeometry): Promise<void> {
-  const ready = () => Math.abs(window.innerWidth - geometry.to.size.width / geometry.scaleFactor) <= 1
-    && Math.abs(window.innerHeight - geometry.to.size.height / geometry.scaleFactor) <= 1;
-  if (ready()) return;
+async function waitForMorphPaint(): Promise<void> {
   await new Promise<void>(resolve => {
-    const finish = () => { window.clearTimeout(timeout); window.removeEventListener("resize", check); resolve(); };
-    const check = () => { if (ready()) finish(); };
-    const timeout = window.setTimeout(finish, 120);
-    window.addEventListener("resize", check);
-    check();
-  });
-}
-
-async function waitForMorphPaint(maximumWait = 80): Promise<void> {
-  await new Promise<void>(resolve => {
-    const timeout = window.setTimeout(resolve, maximumWait);
+    const timeout = window.setTimeout(resolve, 80);
     if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       window.clearTimeout(timeout);
       resolve();
@@ -135,7 +121,7 @@ async function waitForMorphPaint(maximumWait = 80): Promise<void> {
   });
 }
 
-export async function animateWidgetMorph(geometry: WidgetMorphGeometry | null | undefined, expanding: boolean, revealFrame?: () => Promise<void>): Promise<void> {
+export async function animateWidgetMorph(geometry: WidgetMorphGeometry | null | undefined, expanding: boolean, releaseCover?: () => Promise<void>): Promise<void> {
   const element = surface();
   if (!geometry || !element || element.classList.contains("quota-orb") || element.classList.contains("quota-island")) {
     clearWidgetMorph();
@@ -147,12 +133,9 @@ export async function animateWidgetMorph(geometry: WidgetMorphGeometry | null | 
   const root = document.documentElement;
   if (expanding) syncGhostToScreen();
   if (expanding && usesWidgetMorph()) {
-    // SetWindowPos has completed, but WebView2 can deliver the new viewport on
-    // its next render tick. Do not reveal into the old square backing surface.
-    // Cloaked WebView2 can stop rAF even with background throttling disabled.
-    // Viewport readiness is observable without waiting out two paint timeouts.
-    if (revealFrame) await waitForMorphViewport(geometry);
-    else await waitForMorphPaint();
+    // WebView2 can deliver its new viewport on the next render tick.
+    // Keep the outgoing capsule visible until the rounded panel is ready.
+    await waitForMorphPaint();
     if (run !== activeRun) return;
     syncGhostToScreen();
   }
@@ -165,7 +148,6 @@ export async function animateWidgetMorph(geometry: WidgetMorphGeometry | null | 
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   root.dataset.widgetMorphActive = "true";
   delete root.dataset.widgetMorphPreparing;
-  delete root.dataset.widgetMorphSettling;
   if (!reduced && typeof element.animate === "function") {
     const shape = element.animate([
       { clipPath: expanding ? smallClip : fullClip },
@@ -179,16 +161,9 @@ export async function animateWidgetMorph(geometry: WidgetMorphGeometry | null | 
       }));
     }
     if (ghost && expanding) activeAnimations.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, fill: "both" }));
-    if (revealFrame) {
-      // Commit the correctly positioned, fully rounded FIRST frame while DWM
-      // still masks the HWND. Starting the tween before the native reveal can
-      // expose an old backing bitmap or skip the beginning of the animation.
-      for (const animation of activeAnimations) { animation.pause(); animation.currentTime = 0; }
-      await waitForMorphPaint(34);
-      if (run !== activeRun) return;
-      await revealFrame();
-      if (run !== activeRun) return;
-      for (const animation of activeAnimations) animation.play();
+    if (releaseCover) {
+      await waitForMorphPaint();
+      await releaseCover();
     }
     // A stopped/minimized WebView must never leave an invisible or unclickable
     // widget. Native collapse is applied only after this bounded visual phase.
@@ -196,20 +171,12 @@ export async function animateWidgetMorph(geometry: WidgetMorphGeometry | null | 
       const timeout = window.setTimeout(resolve, duration + 100);
       void shape.finished.catch(() => undefined).then(() => { window.clearTimeout(timeout); resolve(); });
     });
-  } else if (revealFrame) {
-    clearWidgetMorph();
-    await waitForMorphPaint(34);
-    await revealFrame();
-    return;
+  }
+  if (releaseCover && (reduced || typeof element.animate !== "function")) {
+    await waitForMorphPaint();
+    await releaseCover();
   }
   if (run !== activeRun) return;
+  // On collapse, leave the final clip visible until the app paints the capsule.
   if (expanding) clearWidgetMorph();
-  else {
-    root.dataset.widgetMorphSettling = "true";
-    // Keep the small shape hidden only until React commits the live capsule.
-    // App's paint/cleanup path clears this even when a native operation fails.
-    for (const animation of activeAnimations) animation.cancel();
-    activeAnimations = [];
-    delete root.dataset.widgetMorphActive;
-  }
 }

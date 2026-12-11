@@ -73,6 +73,9 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 ))]
 use models::UsageWindow;
 use models::{ProviderSnapshot, WidgetPreferences};
+#[cfg(target_os = "windows")]
+mod windows_widget_cover;
+
 use serde::{Deserialize, Serialize};
 use tauri::{
     menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -181,94 +184,22 @@ struct WidgetMorphGeometry {
     to: WidgetRect,
     scale_factor: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    frame_ticket: Option<u64>,
-}
-
-#[cfg(target_os = "windows")]
-fn set_widget_frame_cloaked(window: &tauri::WebviewWindow, cloaked: bool) -> Result<(), String> {
-    use windows_sys::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_CLOAK};
-    let handle = window
-        .hwnd()
-        .map_err(|_| "widget handle unavailable".to_string())?;
-    let value = i32::from(cloaked);
-    // JS coordinates do not invalidate a DWM-cached WebView surface. Cloak
-    // before moving the HWND; uncloak only after the new masked frame paints.
-    if !cloaked {
-        unsafe {
-            DwmFlush();
-        }
-    }
-    let result = unsafe {
-        DwmSetWindowAttribute(
-            handle.0 as _,
-            DWMWA_CLOAK as u32,
-            (&value as *const i32).cast(),
-            std::mem::size_of::<i32>() as u32,
-        )
-    };
-    if result < 0 {
-        return Err("failed to mask widget frame".to_string());
-    }
-    unsafe {
-        DwmFlush();
-    }
-    Ok(())
-}
-
-fn release_widget_frame(window: &tauri::WebviewWindow, ticket: u64) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        let state = window.state::<AppState>();
-        let mut pending = state
-            .frame_mask
-            .lock()
-            .map_err(|_| "widget frame unavailable".to_string())?;
-        if *pending == Some(ticket) {
-            set_widget_frame_cloaked(window, false)?;
-            *pending = None;
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    let _ = (window, ticket);
-    Ok(())
-}
-
-fn mask_widget_frame(window: &tauri::WebviewWindow, ticket: u64) -> Result<Option<u64>, String> {
-    #[cfg(target_os = "windows")]
-    {
-        let state = window.state::<AppState>();
-        let mut pending = state
-            .frame_mask
-            .lock()
-            .map_err(|_| "widget frame unavailable".to_string())?;
-        set_widget_frame_cloaked(window, true)?;
-        *pending = Some(ticket);
-        // Native recovery is independent of JS timers/rAF: a crashed or stopped
-        // renderer must not leave the widget permanently cloaked. Ticket checks
-        // prevent an old watchdog from revealing a newer frame swap.
-        let recovery_window = window.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(1_200));
-            let _ = release_widget_frame(&recovery_window, ticket);
-        });
-        Ok(Some(ticket))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (window, ticket);
-        Ok(None)
-    }
+    cover_ticket: Option<u64>,
 }
 
 #[tauri::command(async)]
-fn reveal_widget_frame(frame_ticket: u64, app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window("widget")
-        .ok_or_else(|| "widget window missing".to_string())?;
-    release_widget_frame(&window, frame_ticket)
+fn release_widget_cover(cover_ticket: u64) {
+    #[cfg(target_os = "windows")]
+    windows_widget_cover::release(cover_ticket);
+    #[cfg(not(target_os = "windows"))]
+    let _ = cover_ticket;
 }
 
-fn apply_compositor_bounds(window: &tauri::WebviewWindow, rect: WidgetRect) -> Result<(), String> {
+fn apply_compositor_bounds(
+    window: &tauri::WebviewWindow,
+    rect: WidgetRect,
+    preserve_surface: bool,
+) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -279,6 +210,10 @@ fn apply_compositor_bounds(window: &tauri::WebviewWindow, rect: WidgetRect) -> R
             .map_err(|_| "widget handle unavailable".to_string())?;
         // Set both origin and extent atomically. The WebView animates its own
         // rounded mask; native resize/repaint never runs on every visual frame.
+        let mut flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER;
+        if !preserve_surface {
+            flags |= SWP_NOCOPYBITS;
+        }
         let changed = unsafe {
             SetWindowPos(
                 handle.0 as _,
@@ -287,7 +222,7 @@ fn apply_compositor_bounds(window: &tauri::WebviewWindow, rect: WidgetRect) -> R
                 rect.position.y,
                 rect.size.width as i32,
                 rect.size.height as i32,
-                SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOOWNERZORDER | SWP_NOZORDER,
+                flags,
             )
         };
         if changed == 0 {
@@ -296,6 +231,7 @@ fn apply_compositor_bounds(window: &tauri::WebviewWindow, rect: WidgetRect) -> R
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = preserve_surface;
         window
             .set_size(rect.size)
             .map_err(|_| "failed to resize widget".to_string())?;
@@ -312,21 +248,34 @@ fn finish_widget_motion(
     to: WidgetRect,
     generation: &AtomicU64,
     ticket: u64,
-    compositor_motion: Option<WidgetMode>,
+    compositor_motion: bool,
     preview: bool,
 ) -> Result<Option<WidgetMorphGeometry>, String> {
     if generation.load(Ordering::SeqCst) != ticket {
         return Ok(None);
     }
-    let mut frame_ticket = None;
+    #[cfg(target_os = "windows")]
+    let mut cover_ticket = None;
+    #[cfg(not(target_os = "windows"))]
+    let cover_ticket = None;
     if !preview {
-        if let Some(mode) = compositor_motion {
-            if mode == WidgetMode::Expanded && to.size.width > from.size.width {
-                frame_ticket = mask_widget_frame(window, ticket)?;
+        if compositor_motion {
+            let growing = to.size.width > from.size.width;
+            #[cfg(target_os = "windows")]
+            {
+                let shrinking =
+                    to.size.width < from.size.width && to.size.height < from.size.height;
+                if (growing && from.position != to.position) || shrinking {
+                    cover_ticket = window
+                        .hwnd()
+                        .ok()
+                        .filter(|handle| windows_widget_cover::show(handle.0 as _, from, ticket))
+                        .map(|_| ticket);
+                }
             }
-            if let Err(error) = apply_compositor_bounds(window, to) {
-                if let Some(ticket) = frame_ticket {
-                    let _ = release_widget_frame(window, ticket);
+            if let Err(error) = apply_compositor_bounds(window, to, growing) {
+                if let Some(ticket) = cover_ticket {
+                    release_widget_cover(ticket);
                 }
                 return Err(error);
             }
@@ -338,7 +287,7 @@ fn finish_widget_motion(
         from,
         to,
         scale_factor: window.scale_factor().unwrap_or(1.0),
-        frame_ticket,
+        cover_ticket,
     }))
 }
 
@@ -481,7 +430,6 @@ struct AppState {
     window_geometry_lock: Mutex<()>,
     transition_generation: AtomicU64,
     #[cfg(target_os = "windows")]
-    frame_mask: Mutex<Option<u64>>,
     control_center_owner: Mutex<bool>,
     geometry: Mutex<Option<WidgetGeometryState>>,
     drag_mode: Mutex<Option<WidgetMode>>,
@@ -1010,14 +958,10 @@ pub fn capture_antigravity_statusline_quota() {
 #[tauri::command]
 async fn get_gemini_quota(
     app: AppHandle,
-    state: State<'_, AppState>,
     manual: Option<bool>,
 ) -> Result<gemini_quota::GeminiQuota, String> {
-    let auto_refresh = state.preferences.lock().is_ok_and(|preferences| {
-        preferences.gemini_enabled && preferences.auto_refresh_five_hour_quota
-    });
     let data = app_config_dir(&app).ok();
-    let quota = gemini_quota::fetch(manual.unwrap_or(false), auto_refresh, || {
+    let quota = gemini_quota::fetch(manual.unwrap_or(false), || {
         data.as_deref().and_then(gemini_quota_sync::latest)
     })
     .await;
@@ -2089,9 +2033,7 @@ fn expand_widget(
             },
             &state.transition_generation,
             ticket,
-            compositor_motion
-                .unwrap_or(false)
-                .then_some(WidgetMode::Expanded),
+            compositor_motion.unwrap_or(false),
             false,
         );
     };
@@ -2129,8 +2071,22 @@ fn expand_widget(
                 safe_inset as i32,
             )
         };
-    let expanded_rect = WidgetRect {
-        position: expanded_position(
+    let expanded_position = if cfg!(target_os = "windows")
+        && compositor_motion.unwrap_or(false)
+        && compact_mode != CompactMode::Island
+        && !dock.is_docked()
+    {
+        // Keep the capsule's origin when there is room to grow. Moving and
+        // resizing the transparent WebView together can discard its old frame.
+        clamp_position_to_bounds(
+            collapsed_rect.position,
+            expanded_size,
+            bounds_position,
+            bounds_size,
+            safe_inset as i32,
+        )
+    } else {
+        expanded_position(
             collapsed_rect,
             expanded_size,
             dock,
@@ -2138,7 +2094,10 @@ fn expand_widget(
             &monitor,
             work_area,
             safe_inset as i32,
-        ),
+        )
+    };
+    let expanded_rect = WidgetRect {
+        position: expanded_position,
         size: expanded_size,
     };
 
@@ -2159,9 +2118,7 @@ fn expand_widget(
         expanded_rect,
         &state.transition_generation,
         ticket,
-        compositor_motion
-            .unwrap_or(false)
-            .then_some(WidgetMode::Expanded),
+        compositor_motion.unwrap_or(false),
         false,
     )
 }
@@ -2283,7 +2240,7 @@ fn resize_expanded_widget(
         }
     };
     if compositor_motion.unwrap_or(false) {
-        apply_compositor_bounds(&window, target)?;
+        apply_compositor_bounds(&window, target, false)?;
     } else {
         animate_window_to(
             &window,
@@ -3250,9 +3207,7 @@ fn collapse_widget(
             },
             &state.transition_generation,
             ticket,
-            compositor_motion
-                .unwrap_or(false)
-                .then_some(WidgetMode::Collapsed),
+            compositor_motion.unwrap_or(false),
             preview.unwrap_or(false),
         );
     };
@@ -3312,7 +3267,7 @@ fn collapse_widget(
             collapsed_rect,
             &state.transition_generation,
             ticket,
-            None,
+            false,
             true,
         );
     }
@@ -3337,9 +3292,7 @@ fn collapse_widget(
         },
         &state.transition_generation,
         ticket,
-        compositor_motion
-            .unwrap_or(false)
-            .then_some(WidgetMode::Collapsed),
+        compositor_motion.unwrap_or(false),
         false,
     )
 }
@@ -4008,7 +3961,6 @@ pub fn run() {
                 window_geometry_lock: Mutex::new(()),
                 transition_generation: AtomicU64::new(0),
                 #[cfg(target_os = "windows")]
-                frame_mask: Mutex::new(None),
                 control_center_owner: Mutex::new(false),
                 geometry: Mutex::new(None),
                 drag_mode: Mutex::new(None),
@@ -4165,7 +4117,7 @@ pub fn run() {
             get_volcengine_diagnostics,
             reconnect_volcengine,
             expand_widget,
-            reveal_widget_frame,
+            release_widget_cover,
             resize_expanded_widget,
             open_control_center,
             set_control_center_calendar_open,

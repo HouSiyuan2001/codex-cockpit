@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_WIDGET_PREFERENCES, defaultFontScaleForPlatform, effectiveCompactLayout, effectiveStayExpanded, normalizeWidgetPreferences, syncDailyBudgetToSuggestion } from "./preferences";
-import { UI_FONT_OPTIONS, defaultFontFamilyForPlatform } from "./fonts";
+import { UI_FONT_OPTIONS } from "./fonts";
 
 describe("widget preference migration", () => {
   it("only enables Codex in a fresh profile", () => {
@@ -41,10 +41,8 @@ describe("widget preference migration", () => {
     expect(normalizeWidgetPreferences({ updateChannel: "invalid" as never }).updateChannel).toBe("stable");
     expect(normalizeWidgetPreferences({ updateChannel: "beta" }).updateChannel).toBe("beta");
   });
-  it("keeps platform defaults for older settings and persists every supported font", () => {
-    expect(defaultFontFamilyForPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("system");
-    expect(defaultFontFamilyForPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("smiley");
-    expect(normalizeWidgetPreferences({}).fontFamily).toBe(DEFAULT_WIDGET_PREFERENCES.fontFamily);
+  it("defaults to Smiley Sans and persists every explicit font", () => {
+    expect(normalizeWidgetPreferences({}).fontFamily).toBe("smiley");
     for (const { id } of UI_FONT_OPTIONS) {
       const restored = JSON.parse(JSON.stringify(normalizeWidgetPreferences({ fontFamily: id, fontScale: 1.75 })));
       expect(normalizeWidgetPreferences(restored)).toEqual(expect.objectContaining({ fontFamily: id, fontScale: 1.75 }));

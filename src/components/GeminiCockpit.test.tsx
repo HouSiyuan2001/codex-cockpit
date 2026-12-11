@@ -225,6 +225,18 @@ describe("Gemini model pools", () => {
     expect(onCockpitModeChange).toHaveBeenCalledWith("codex");
   });
 
+  it("shows the last expired reading with a stale label and its original observation time", () => {
+    const quota: GeminiQuota = {
+      ...geminiQuota,
+      status: "stale",
+      gemini: { ...geminiQuota.gemini!, fiveHour: { remainingPercent: 92, resetsAt: now.toISOString() } },
+    };
+    render(<GeminiQuotaCard view={buildGeminiCockpitView(quota, now)} language="zh-CN" now={now} />);
+    const gemini = screen.getByRole("group", { name: "Gemini 72%" });
+    expect(within(gemini).getByText("待更新", { selector: "small" })).toHaveAttribute("title", "上次读取 11/26 20:00");
+    expect(within(gemini).getByText("92%")).toBeVisible();
+  });
+
   it("renders missing placeholders for both model pools when no official quota source is available", () => {
     const unavailable: GeminiQuota = {
       status: "unavailable",

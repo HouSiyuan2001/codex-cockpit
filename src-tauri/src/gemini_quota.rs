@@ -32,6 +32,10 @@ const UNSUPPORTED_CLI: QuotaError = (
     "Background Antigravity quota refresh requires CLI 1.5.28 or later.",
 );
 const USAGE_UNAVAILABLE: QuotaError = ("unavailable", "Could not read Antigravity quota.");
+const RESET_PENDING: QuotaError = (
+    "unavailable",
+    "Antigravity has not reported the new quota window yet.",
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -255,18 +259,34 @@ fn parse_usage_command(raw: &Value, now: DateTime<Utc>) -> Option<GeminiQuota> {
 }
 
 fn agy_program() -> PathBuf {
-    let name = if cfg!(windows) { "agy.exe" } else { "agy" };
-    if let Some(home) = dirs::home_dir() {
-        let installed = home.join(".local").join("bin").join(name);
-        if installed.is_file() {
-            return installed;
-        }
+    #[cfg(windows)]
+    {
+        let path = std::env::var_os("PATH");
+        let local = dirs::data_local_dir();
+        windows_agy_program(path.as_deref(), local.as_deref())
+            .unwrap_or_else(|| PathBuf::from("agy.exe"))
     }
-    name.into()
+    #[cfg(not(windows))]
+    {
+        let installed = dirs::home_dir().map(|home| home.join(".local").join("bin").join("agy"));
+        installed
+            .filter(|path| path.is_file())
+            .unwrap_or_else(|| PathBuf::from("agy"))
+    }
 }
 
-fn agy_command() -> Command {
-    let mut command = Command::new(agy_program());
+#[cfg(windows)]
+fn windows_agy_program(path: Option<&std::ffi::OsStr>, local: Option<&Path>) -> Option<PathBuf> {
+    path.into_iter()
+        .flat_map(std::env::split_paths)
+        .filter(|directory| directory.is_absolute())
+        .map(|directory| directory.join("agy.exe"))
+        .chain(local.map(|directory| directory.join("agy").join("bin").join("agy.exe")))
+        .find(|candidate| candidate.is_file())
+}
+
+fn agy_command(program: &Path) -> Command {
+    let mut command = Command::new(program);
     command
         .env_remove("GEMINI_API_KEY")
         .env_remove("GOOGLE_API_KEY")
@@ -341,8 +361,9 @@ fn supports_login_status(output: &[u8]) -> Option<bool> {
 }
 
 async fn refresh_cli_quota() -> Result<GeminiQuota, QuotaError> {
+    let program = agy_program();
     refresh_with_cli(|args| {
-        let mut command = agy_command();
+        let mut command = agy_command(&program);
         command.args(args);
         read_cli_output(command)
     })
@@ -386,7 +407,7 @@ pub async fn sign_in() -> Result<(), String> {
     let _login = LOGIN
         .try_lock()
         .map_err(|_| "Antigravity sign-in is already open.")?;
-    let mut command = agy_command();
+    let mut command = agy_command(&agy_program());
     command.arg("login").stdout(Stdio::null());
     let status = tokio::time::timeout(Duration::from_secs(300), command.status())
         .await
@@ -449,27 +470,36 @@ impl QuotaState {
             .any(|reset| reset.timestamp() > 0 && reset <= now)
     }
 
-    fn should_query_cli(
-        manual: bool,
-        auto_refresh: bool,
-        latest: Option<&GeminiQuota>,
-        now: DateTime<Utc>,
-    ) -> bool {
-        let observed = latest.and_then(GeminiQuota::observed_time);
+    fn should_query_cli(manual: bool, latest: Option<&GeminiQuota>, now: DateTime<Utc>) -> bool {
         manual
-            || observed.is_none_or(|time| {
-                now.signed_duration_since(time) >= chrono::Duration::minutes(QUOTA_POLL_MINUTES)
+            || latest.is_some_and(|quota| {
+                quota.status == "stale" || Self::has_expired_window(quota, now)
             })
-            || (auto_refresh && latest.is_some_and(|quota| Self::has_expired_five_hour(quota, now)))
+            || latest
+                .and_then(GeminiQuota::observed_time)
+                .is_none_or(|time| {
+                    now.signed_duration_since(time) >= chrono::Duration::minutes(QUOTA_POLL_MINUTES)
+                })
     }
 
-    fn has_expired_five_hour(quota: &GeminiQuota, now: DateTime<Utc>) -> bool {
-        [&quota.gemini, &quota.claude_gpt]
-            .into_iter()
-            .flatten()
-            .filter_map(|pool| pool.five_hour.as_ref()?.resets_at.as_deref())
-            .filter_map(|value| DateTime::parse_from_rfc3339(value).ok())
-            .any(|reset| reset.timestamp() > 0 && reset <= now)
+    fn finish_cli_attempt(
+        &mut self,
+        outcome: Result<GeminiQuota, QuotaError>,
+        now: DateTime<Utc>,
+    ) -> GeminiQuota {
+        match outcome {
+            Ok(quota) if Self::has_expired_window(&quota, now) => {
+                // A repeated expired payload is not a new observation. A new
+                // value from the other pool still belongs in the combined view.
+                if self.last_good.as_ref().is_none_or(|last| {
+                    last.gemini != quota.gemini || last.claude_gpt != quota.claude_gpt
+                }) {
+                    self.last_good = Some(quota);
+                }
+                self.finish_attempt(Err(RESET_PENDING))
+            }
+            other => self.finish_attempt(other),
+        }
     }
 
     fn failure_newer_than(&self, observation: &GeminiQuota) -> Option<GeminiQuota> {
@@ -768,7 +798,6 @@ fn read_statusline_quota(now: DateTime<Utc>) -> Option<GeminiQuota> {
 
 pub async fn fetch(
     manual: bool,
-    auto_refresh: bool,
     saved: impl FnOnce() -> Option<crate::gemini_quota_sync::Snapshot>,
 ) -> GeminiQuota {
     let mut guard = STATE.lock().await;
@@ -786,8 +815,10 @@ pub async fn fetch(
         return GeminiQuota::failure("unavailable", "Gemini preview fixture unavailable.");
     }
 
+    let isolated_profile = std::env::var_os("CODEX_COCKPIT_CONFIG_DIR")
+        .is_some_and(|path| Path::new(&path).is_absolute());
     #[cfg(any(windows, target_os = "linux"))]
-    if !state.statusline_registered {
+    if !isolated_profile && !state.statusline_registered {
         state.statusline_registered = register_statusline();
     }
 
@@ -803,19 +834,16 @@ pub async fn fetch(
             message: None,
         });
     }
-    let latest = read_statusline_quota(wall_time)
+    let latest = (!isolated_profile)
+        .then(|| read_statusline_quota(wall_time))
+        .flatten()
         .into_iter()
         .chain(state.last_good.clone())
         .max_by_key(|quota| (quota.observed_time(), quota.status == "ok"));
-    let query_cli = latest.as_ref().is_some_and(|quota| quota.status == "stale")
-        || QuotaState::should_query_cli(manual, auto_refresh, latest.as_ref(), wall_time);
-    if let Some(mut quota) = latest.as_ref().filter(|_| !query_cli).cloned() {
+    let query_cli = QuotaState::should_query_cli(manual, latest.as_ref(), wall_time);
+    if let Some(quota) = latest.as_ref().filter(|_| !query_cli).cloned() {
         if let Some(failure) = state.failure_newer_than(&quota) {
             return failure;
-        }
-        if QuotaState::has_expired_window(&quota, wall_time) {
-            quota.status = "stale";
-            quota.message = Some("Antigravity quota snapshot is stale.");
         }
         return state.finish_attempt(Ok(quota));
     }
@@ -826,11 +854,8 @@ pub async fn fetch(
     state.last_good = latest;
     state.last_attempt = Some((now, wall_time));
     let outcome = refresh_cli_quota().await;
-    let back_off = outcome.as_ref().map_or(true, |quota| {
-        QuotaState::has_expired_five_hour(quota, Utc::now())
-    });
-    let result = state.finish_attempt(outcome);
-    if back_off {
+    let result = state.finish_cli_attempt(outcome, Utc::now());
+    if result.status != "ok" {
         state.backoff_until = Some(Instant::now() + FAILURE_BACKOFF);
     }
     result
@@ -1010,33 +1035,21 @@ mod tests {
         let quota = parse_usage_command(&payload, now).unwrap();
         assert!(!QuotaState::has_expired_window(&quota, now));
         let expired = now + chrono::Duration::hours(1);
+        assert!(!QuotaState::should_query_cli(false, Some(&quota), now));
         assert!(!QuotaState::should_query_cli(
-            false,
-            true,
-            Some(&quota),
-            now
-        ));
-        assert!(!QuotaState::should_query_cli(
-            false,
             false,
             Some(&quota),
             now + chrono::Duration::minutes(4)
         ));
         assert!(QuotaState::should_query_cli(
             false,
-            false,
             Some(&quota),
             now + chrono::Duration::minutes(5)
         ));
-        assert!(QuotaState::should_query_cli(false, false, None, now));
-        assert!(QuotaState::has_expired_five_hour(&quota, expired));
-        assert!(QuotaState::should_query_cli(
-            false,
-            true,
-            Some(&quota),
-            expired
-        ));
-        assert!(QuotaState::should_query_cli(true, false, Some(&quota), now));
+        assert!(QuotaState::should_query_cli(false, None, now));
+        assert!(QuotaState::has_expired_window(&quota, expired));
+        assert!(QuotaState::should_query_cli(false, Some(&quota), expired));
+        assert!(QuotaState::should_query_cli(true, Some(&quota), now));
         assert!(QuotaState::has_expired_window(
             &quota,
             now + chrono::Duration::hours(1)
@@ -1196,6 +1209,78 @@ mod tests {
         assert_eq!(state.failure_newer_than(&snapshot), Some(signed_out));
         snapshot.observed_at = Some((observed + chrono::Duration::seconds(1)).to_rfc3339());
         assert!(state.failure_newer_than(&snapshot).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn finds_official_windows_cli_even_without_path() {
+        let install = std::env::temp_dir().join(format!(
+            "cockpit-agy-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        let directory = install.join("agy").join("bin");
+        std::fs::create_dir_all(&directory).unwrap();
+        let binary = directory.join("agy.exe");
+        std::fs::write(&binary, b"test").unwrap();
+
+        assert_eq!(
+            windows_agy_program(None, Some(&install)),
+            Some(binary.clone())
+        );
+        assert_eq!(windows_agy_program(None, None), None);
+        std::fs::remove_file(binary).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+        std::fs::remove_dir(install.join("agy")).unwrap();
+        std::fs::remove_dir(install).unwrap();
+    }
+
+    #[test]
+    fn retries_old_expired_cli_reading_without_advancing_observation() {
+        let now = "2026-11-26T10:00:01Z".parse::<DateTime<Utc>>().unwrap();
+        let old_observation = "2026-11-26T09:59:55Z";
+        let payload = serde_json::json!({
+            "gemini": { "fiveHour": { "remainingPercent": 12, "resetsAt": "2026-11-26T10:00:00Z" } }
+        });
+        let previous = parse_quota(&payload, old_observation.into()).unwrap();
+        let repeated = parse_quota(&payload, now.to_rfc3339()).unwrap();
+        let mut state = QuotaState {
+            last_good: Some(previous),
+            ..QuotaState::default()
+        };
+
+        assert!(QuotaState::should_query_cli(
+            false,
+            state.last_good.as_ref(),
+            now
+        ));
+        let result = state.finish_cli_attempt(Ok(repeated), now);
+        assert_eq!(result.status, "stale");
+        assert_eq!(result.observed_at.as_deref(), Some(old_observation));
+        assert_eq!(result.message, Some(RESET_PENDING.1));
+
+        let mut mixed = parse_quota(&payload, now.to_rfc3339()).unwrap();
+        mixed.claude_gpt = Some(GeminiQuotaPool {
+            five_hour: None,
+            weekly: Some(GeminiQuotaWindow {
+                remaining_percent: 64.0,
+                resets_at: None,
+            }),
+        });
+        let mixed_result = state.finish_cli_attempt(Ok(mixed.clone()), now);
+        assert_eq!(mixed_result.claude_gpt, mixed.claude_gpt);
+        assert_eq!(mixed_result.status, "stale");
+
+        let next = parse_quota(
+            &serde_json::json!({
+                "gemini": { "fiveHour": { "remainingPercent": 100, "resetsAt": null } }
+            }),
+            now.to_rfc3339(),
+        )
+        .unwrap();
+        let updated = state.finish_cli_attempt(Ok(next.clone()), now);
+        assert_eq!(updated, next);
+        assert_eq!(state.last_good, Some(next));
     }
 
     #[test]

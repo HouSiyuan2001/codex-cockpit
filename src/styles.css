@@ -312,8 +312,7 @@ html[data-widget-collapsing="true"] :is(#root, #root > .capsule-pet-preview) > .
 
 /* Windows changes its native bounds once. The visual silhouette is a single
    rounded inset, never the intersection of a card and a moving square window. */
-html[data-widget-morph-preparing="true"] :is(#root, #root > .capsule-pet-preview) > :is(.quota-card, .quota-orb, .quota-island),
-html[data-widget-morph-settling="true"] :is(#root, #root > .capsule-pet-preview) > :is(.quota-card, .quota-orb, .quota-island) {
+html[data-widget-morph-preparing="true"] :is(#root, #root > .capsule-pet-preview) > :is(.quota-card, .quota-orb, .quota-island) {
   visibility: hidden;
 }
 html[data-widget-morph-active="true"] :is(#root, #root > .capsule-pet-preview) > .quota-card {

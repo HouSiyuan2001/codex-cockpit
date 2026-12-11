@@ -74,14 +74,14 @@ describe("Gemini quota view mapping", () => {
     expect(view.sharedWeekly.remaining).toBe(64);
   });
 
-  it("marks elapsed windows awaiting refresh and clears figures when unavailable or signed out", () => {
+  it("keeps elapsed readings as history and clears unavailable figures", () => {
     const elapsed = buildGeminiCockpitView(sampleQuota({
       gemini: {
         fiveHour: { remainingPercent: 12, resetsAt: now.toISOString() },
         weekly: { remainingPercent: 70, resetsAt: null },
       },
     }), now);
-    expect(elapsed.geminiFiveHour).toEqual({ remaining: null, resetsAt: null, awaitingRefresh: true });
+    expect(elapsed.geminiFiveHour).toEqual({ remaining: null, resetsAt: null, awaitingRefresh: true, lastRemaining: 12 });
     expect(elapsed.geminiWeekly.remaining).toBe(70);
 
     const stale = buildGeminiCockpitView(sampleQuota({ status: "stale" }), now);

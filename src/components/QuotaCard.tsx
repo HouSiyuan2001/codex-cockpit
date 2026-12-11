@@ -357,7 +357,11 @@ export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts, onRefr
   const snapshotTitle = [
     view.sourceDevice,
     view.observedAt && (english ? `Last read ${formatDateTime(view.observedAt, language)}` : `上次读取 ${formatDateTime(view.observedAt, language)}`),
-    view.quotaStatus === "unavailable" && (english ? view.quotaMessage : "无法读取 Antigravity 额度。后台刷新需要 CLI 1.5.28 或更新版本。"),
+    view.quotaMessage && (view.quotaStatus === "unavailable" || view.quotaStatus === "stale") && (
+      english ? view.quotaMessage
+        : view.quotaMessage.includes("CLI 1.5.28") ? "请将 Antigravity CLI 升级到 1.5.28 或更新版本。"
+          : "正在等待 Antigravity 返回最新额度。"
+    ),
   ].filter(Boolean).join(" · ");
   async function signIn() {
     setSigningIn(true);
@@ -380,7 +384,9 @@ export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts, onRefr
   const weeklyResetLabel = english ? "Weekly reset" : "周重置";
   const fiveHourResetLabel = english ? "5h reset" : "5h 重置";
   const renderGeminiPool = (label: string, short: GeminiWindowView, week: GeminiWindowView, variant: "gemini-short" | "gemini-weekly", weeklyCosts?: DailyPersonCosts) => {
-    const hasReading = week.remaining !== null || short.remaining !== null;
+    const weeklyRemaining = week.remaining ?? week.lastRemaining ?? null;
+    const fiveHourRemaining = short.remaining ?? short.lastRemaining ?? null;
+    const hasReading = weeklyRemaining !== null || fiveHourRemaining !== null;
     const awaiting = short.awaitingRefresh || week.awaitingRefresh;
     const unknown = english ? "Unknown" : "未知";
     const stale = view.quotaStatus === "stale" || needsLogin;
@@ -397,9 +403,9 @@ export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts, onRefr
     const percent = (value: number | null) => value === null ? "—" : `${number.format(value)}%`;
     return <QuotaRing
       label={label}
-      value={week.remaining === null ? "—" : number.format(week.remaining)}
-      progress={week.remaining ?? 0}
-      innerProgress={short.remaining ?? undefined}
+      value={weeklyRemaining === null ? "—" : number.format(weeklyRemaining)}
+      progress={weeklyRemaining ?? 0}
+      innerProgress={fiveHourRemaining ?? undefined}
       weeklyCosts={weeklyCosts}
       english={english}
       tone="weekly"
@@ -408,9 +414,9 @@ export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts, onRefr
       badgeTitle={snapshotTitle || undefined}
       footer={(
         <div className="weekly-reset-footer reset-countdown-footer">
-          <span>{weeklyLabel} <strong>{percent(week.remaining)}</strong></span>
+          <span>{weeklyLabel} <strong>{percent(weeklyRemaining)}</strong></span>
           <QuotaResetRow label={weeklyResetLabel} resetsAt={week.resetsAt} awaitingRefresh={week.awaitingRefresh} now={now} language={language} unknownLabel={week.placeholderReset ? unknown : "—"} />
-          <span>{english ? "5h remaining" : "5 小时剩余"} <strong>{percent(short.remaining)}</strong></span>
+          <span>{english ? "5h remaining" : "5 小时剩余"} <strong>{percent(fiveHourRemaining)}</strong></span>
           <QuotaResetRow label={fiveHourResetLabel} resetsAt={short.resetsAt} awaitingRefresh={short.awaitingRefresh} now={now} language={language} unknownLabel={short.placeholderReset ? unknown : "—"} />
         </div>
       )}

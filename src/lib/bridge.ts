@@ -8,6 +8,7 @@ import { DEFAULT_WIDGET_PREFERENCES } from "./preferences";
 import { localDateKey as usageDateKeyCalendar, usageDateKey } from "./usageDay";
 import { animateWidgetMorph, clearWidgetMorph, usesWidgetMorph } from "./widgetMorph";
 import type { WidgetMorphGeometry } from "./widgetMorph";
+import { waitForSurfacePaint } from "./windowTransition";
 
 const defaultPreferences = DEFAULT_WIDGET_PREFERENCES;
 
@@ -667,8 +668,10 @@ function applyWidgetLayout(expanded: boolean, compactLayout: WindowCompactLayout
           ...(usesWidgetMorph() ? { compositorMotion: true } : {}),
           ...sizePatch,
         });
-        if (geometry?.frameTicket != null) {
-          await invokeWidgetCommand("reveal_widget_frame", { frameTicket: geometry.frameTicket });
+        const coverTicket = geometry?.coverTicket;
+        if (coverTicket != null) {
+          // The caller mounts the capsule after this transition resolves.
+          void waitForSurfacePaint().then(() => invokeWidgetCommand("release_widget_cover", { coverTicket })).catch(() => undefined);
         }
       } finally {
         if (intent === widgetIntent) widgetAnchorWorkArea = null;
@@ -685,28 +688,26 @@ function applyWidgetLayout(expanded: boolean, compactLayout: WindowCompactLayout
       ...(usesWidgetMorph() ? { compositorMotion: true } : {}),
       ...(measuredContentHeight === undefined ? {} : { contentHeight: measuredContentHeight }),
     });
-    let revealed = false;
-    const revealFrame = async () => {
-      if (geometry?.frameTicket != null && !revealed) {
-        await invokeWidgetCommand("reveal_widget_frame", { frameTicket: geometry.frameTicket });
-        revealed = true;
-      }
+    const coverTicket = geometry?.coverTicket;
+    let coverRelease: Promise<void> | undefined;
+    const releaseCover = coverTicket == null ? undefined : () => {
+      coverRelease ??= invokeWidgetCommand<void>("release_widget_cover", { coverTicket }).catch(() => undefined);
+      return coverRelease;
     };
     try {
       if (intent === widgetIntent && usesWidgetMorph()) {
-        if (geometry?.frameTicket != null) await animateWidgetMorph(geometry, true, revealFrame);
+        if (releaseCover) await animateWidgetMorph(geometry, true, releaseCover);
         else await animateWidgetMorph(geometry, true);
       }
     } finally {
-      // Covers stale intents, missing surfaces, reduced motion and JS errors.
-      await revealFrame();
+      // Release a captured frame on a superseded transition or renderer failure.
+      await releaseCover?.();
     }
   })();
   // Native animation cancels its predecessor. Other geometry operations can
   // still await the latest transition without serializing hover reversals.
   const settled = next.catch((error) => {
-    // Also covers a failed native invoke before a renderer/reveal callback was
-    // available. Never let an old failure clear a newer transition's surface.
+    // Never let an old failure clear a newer transition's surface.
     if (intent === widgetIntent) clearWidgetMorph();
     throw error;
   });
