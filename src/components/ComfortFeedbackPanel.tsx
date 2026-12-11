@@ -10,6 +10,7 @@ interface ComfortFeedbackPanelProps {
   error?: string | null;
   compact?: boolean;
   onOpenCodex?: () => void;
+  onKeepCurve?: () => void;
 }
 
 const options: Array<{ code: ComfortCode; icon: typeof SmileySad }> = [
@@ -18,7 +19,7 @@ const options: Array<{ code: ComfortCode; icon: typeof SmileySad }> = [
   { code: "idle", icon: SmileyWink },
 ];
 
-export function ComfortFeedbackPanel({ prompt, language, onSelect, saving = false, error = null, compact = false, onOpenCodex }: ComfortFeedbackPanelProps) {
+export function ComfortFeedbackPanel({ prompt, language, onSelect, saving = false, error = null, compact = false, onOpenCodex, onKeepCurve }: ComfortFeedbackPanelProps) {
   const number = new Intl.NumberFormat(language === "en" ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
   const observedTime = prompt.usageObservedAt
     ? new Intl.DateTimeFormat(language === "en" ? "en-US" : "zh-CN", { timeZone: USAGE_TIME_ZONE, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(prompt.usageObservedAt))
@@ -53,6 +54,12 @@ export function ComfortFeedbackPanel({ prompt, language, onSelect, saving = fals
           </button>
         ))}
       </div>
+      {onKeepCurve && <div className="comfort-feedback-keep">
+        <span>{language === "en" ? "Happy with your comfort curve?" : "对当前的舒适度曲线满意吗？"}</span>
+        <button type="button" className="usage-text-button" disabled={saving} onMouseDown={event => event.stopPropagation()} onClick={onKeepCurve}>
+          {language === "en" ? "Yes, stop reminders" : "满意，停止提醒"}
+        </button>
+      </div>}
       {!compact && <footer>
         {prompt.personId ? <>
           <span>{prompt.quotaAllocation?.allocatedUsedPercent != null && prompt.quotaAllocation.coverage !== "unavailable" ? `≈${number.format(prompt.quotaAllocation.allocatedUsedPercent)}%` : (language === "en" ? "Percentage unavailable" : "暂无百分比")}</span>

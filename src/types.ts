@@ -244,6 +244,7 @@ export interface WidgetPreferences {
   locked: boolean;
   alwaysOnTop: boolean;
   stayExpanded: boolean;
+  comfortReminderEnabled: boolean;
   pinnedProvider: ProviderId | null;
   providerOrder?: ProviderId[];
   autoRotateSeconds: number;

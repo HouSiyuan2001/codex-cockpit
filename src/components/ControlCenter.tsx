@@ -103,6 +103,8 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
     notificationsHint: "重置与恢复时提示",
     stayExpanded: "保持展开",
     stayExpandedHint: "鼠标移开后仍保留大面板",
+    comfortReminder: "每日舒适度提醒",
+    comfortReminderHint: "在 Codex 驾驶舱弹出「今天感觉？」",
     autostart: "开机启动",
     autostartHint: "登录系统后自动打开",
     source: "额度来自官方本地快照",
@@ -132,6 +134,8 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
     notificationsHint: "Notify on reset and recovery",
     stayExpanded: "Keep expanded",
     stayExpandedHint: "Keep the large panel after the pointer leaves",
+    comfortReminder: "Daily comfort reminder",
+    comfortReminderHint: "Show the ‘How did today feel?’ check-in for Codex",
     autostart: "Launch at login",
     autostartHint: "Open automatically after sign-in",
     source: "Quota comes from the official local snapshot",
@@ -299,6 +303,10 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
             <label className="minimal-toggle-row">
               <span><strong>{labels.stayExpanded}</strong><small>{labels.stayExpandedHint}</small></span>
               <span className="switch"><input type="checkbox" aria-label={labels.stayExpanded} checked={preferences.stayExpanded} onChange={(event) => updatePreferences({ stayExpanded: event.target.checked })} /><i /></span>
+            </label>
+            <label className="minimal-toggle-row">
+              <span><strong>{labels.comfortReminder}</strong><small>{labels.comfortReminderHint}</small></span>
+              <span className="switch"><input type="checkbox" aria-label={labels.comfortReminder} checked={preferences.comfortReminderEnabled} onChange={(event) => updatePreferences({ comfortReminderEnabled: event.target.checked })} /><i /></span>
             </label>
             <label className="minimal-toggle-row">
               <span><strong>{zh ? "Codex 驾驶舱" : "Codex Cockpit"}</strong></span>

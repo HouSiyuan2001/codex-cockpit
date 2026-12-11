@@ -429,7 +429,6 @@ struct AppState {
     simulate_short_window_for_testing: Mutex<bool>,
     window_geometry_lock: Mutex<()>,
     transition_generation: AtomicU64,
-    #[cfg(target_os = "windows")]
     control_center_owner: Mutex<bool>,
     geometry: Mutex<Option<WidgetGeometryState>>,
     drag_mode: Mutex<Option<WidgetMode>>,
@@ -3960,7 +3959,6 @@ pub fn run() {
                 simulate_short_window_for_testing: Mutex::new(false),
                 window_geometry_lock: Mutex::new(()),
                 transition_generation: AtomicU64::new(0),
-                #[cfg(target_os = "windows")]
                 control_center_owner: Mutex::new(false),
                 geometry: Mutex::new(None),
                 drag_mode: Mutex::new(None),

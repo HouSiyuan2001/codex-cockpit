@@ -660,6 +660,7 @@ describe("QuotaCard platform ledger", () => {
 
   it("shows the evening feedback choices without duplicating the comfort curve", () => {
     const onComfortSelect = vi.fn();
+    const onKeepComfortCurve = vi.fn();
     const prompt: ComfortPrompt = {
       localDate: "2026-07-20",
       isCatchUp: false,
@@ -674,6 +675,7 @@ describe("QuotaCard platform ledger", () => {
         snapshots={[codex]}
         preferences={{ ...preferences, codexFocusMode: true, language: "zh-CN" }}
         comfortPrompt={prompt}
+        onKeepComfortCurve={onKeepComfortCurve}
         onComfortSelect={onComfortSelect}
         onSelectProvider={noop}
         onLock={noop}
@@ -687,6 +689,8 @@ describe("QuotaCard platform ledger", () => {
     expect(screen.getByRole("region", { name: "今天感觉？" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "有点撑" }));
     expect(onComfortSelect).toHaveBeenCalledWith("overloaded");
+    fireEvent.click(screen.getByRole("button", { name: "满意，停止提醒" }));
+    expect(onKeepComfortCurve).toHaveBeenCalledOnce();
     expect(screen.queryByRole("region", { name: "舒适曲线" })).not.toBeInTheDocument();
   });
 

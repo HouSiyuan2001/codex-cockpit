@@ -88,6 +88,8 @@ pub struct WidgetPreferences {
     pub always_on_top: bool,
     #[serde(default)]
     pub stay_expanded: bool,
+    #[serde(default = "default_true")]
+    pub comfort_reminder_enabled: bool,
     #[serde(default = "default_pinned_provider")]
     pub pinned_provider: Option<String>,
     #[serde(default = "default_provider_order")]
@@ -252,6 +254,7 @@ impl Default for WidgetPreferences {
             locked: false,
             always_on_top: true,
             stay_expanded: false,
+            comfort_reminder_enabled: true,
             pinned_provider: Some("codex".into()),
             provider_order: default_provider_order(),
             auto_rotate_seconds: 12,
@@ -585,6 +588,21 @@ mod tests {
         saved["automaticUpdates"] = true.into();
         let opted_in: WidgetPreferences = serde_json::from_value(saved).unwrap();
         assert!(opted_in.automatic_updates);
+    }
+
+    #[test]
+    fn comfort_reminders_default_on_and_preserve_an_explicit_opt_out() {
+        let mut saved = serde_json::to_value(WidgetPreferences::default()).unwrap();
+        assert_eq!(saved["comfortReminderEnabled"], true);
+        saved
+            .as_object_mut()
+            .unwrap()
+            .remove("comfortReminderEnabled");
+        let legacy: WidgetPreferences = serde_json::from_value(saved.clone()).unwrap();
+        assert!(legacy.comfort_reminder_enabled);
+        saved["comfortReminderEnabled"] = false.into();
+        let opted_out: WidgetPreferences = serde_json::from_value(saved).unwrap();
+        assert!(!opted_out.normalized().comfort_reminder_enabled);
     }
 
     #[test]

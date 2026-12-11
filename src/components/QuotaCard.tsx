@@ -51,6 +51,7 @@ interface Props {
   dailyRecommendation?: DailyRecommendation | null;
   personalUsageCalibration?: PersonalUsageCalibration | null;
   comfortPrompt?: ComfortPrompt | null;
+  onKeepComfortCurve?: () => void;
   comfortSaving?: boolean;
   comfortSaveError?: string | null;
   onComfortSelect?: (comfort: ComfortCode) => void;
@@ -760,6 +761,7 @@ export const QuotaCard = memo(function QuotaCard({
   dailyRecommendation = null,
   personalUsageCalibration = null,
   comfortPrompt = null,
+  onKeepComfortCurve,
   comfortSaving = false,
   comfortSaveError = null,
   onComfortSelect = () => undefined,
@@ -1135,7 +1137,7 @@ export const QuotaCard = memo(function QuotaCard({
           <div className="codex-focus-scroll" key={cockpitMode}>
             <div className="codex-focus-body">
               {comfortPrompt && activeFlags.codex && (cockpitMode === "codex" || cockpitMode === "ai")
-                ? <ComfortFeedbackPanel prompt={comfortPrompt} language={language} onSelect={onComfortSelect} saving={comfortSaving} error={comfortSaveError} onOpenCodex={cockpitMode === "ai" && onCockpitModeChange ? () => onCockpitModeChange("codex") : undefined} />
+                ? <ComfortFeedbackPanel prompt={comfortPrompt} language={language} onSelect={onComfortSelect} onKeepCurve={onKeepComfortCurve} saving={comfortSaving} error={comfortSaveError} onOpenCodex={cockpitMode === "ai" && onCockpitModeChange ? () => onCockpitModeChange("codex") : undefined} />
                 : null}
 
               {cockpitMode === "gemini" && geminiView ? (

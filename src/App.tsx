@@ -292,7 +292,7 @@ export default function App() {
   }, [startupReady, commitRuntimeState]);
 
   const syncComfortPrompt = useCallback((now = new Date()) => {
-    if (!startupReady || comfortSaveBusy.current) return;
+    if (!startupReady || !preferencesRef.current.comfortReminderEnabled || comfortSaveBusy.current) return;
     if (!providerFlags.codex || !comfortPerson || !comfortUsage) {
       comfortPromptRef.current = null;
       setComfortPrompt(null);
@@ -336,11 +336,20 @@ export default function App() {
 
   useEffect(() => {
     if (!startupReady) return;
-    syncComfortPrompt();
-    const delay = Math.max(1_000, nextComfortReminderAt().getTime() - Date.now() + 100);
-    const timer = window.setTimeout(() => syncComfortPrompt(), delay);
+    if (!preferences.comfortReminderEnabled) {
+      comfortPromptRef.current = null;
+      setComfortPrompt(null);
+      return;
+    }
+    let timer: number;
+    const scheduleReminder = () => {
+      syncComfortPrompt();
+      const delay = Math.max(1_000, nextComfortReminderAt().getTime() - Date.now() + 100);
+      timer = window.setTimeout(scheduleReminder, delay);
+    };
+    scheduleReminder();
     return () => window.clearTimeout(timer);
-  }, [runtimeState.comfortFeedback, startupReady, syncComfortPrompt]);
+  }, [preferences.comfortReminderEnabled, runtimeState.comfortFeedback, startupReady, syncComfortPrompt]);
 
   const saveComfortFeedback = useCallback(async (localDate: string, comfort: ComfortCode, personId: string | null, refreshSnapshot = false) => {
     if (comfortSaveBusy.current) return;
@@ -1156,8 +1165,16 @@ export default function App() {
     }, usesWidgetMorph() ? 280 : 60);
   }, [compact, compactCapsuleHeight, compactCapsuleWidth, compactLayout, controlOpen, diagnosticsOpen, refreshQuotas, stayExpanded, updateOpen]);
 
-  const comfortPromptKey = providerFlags.codex && (activeCockpitMode === "codex" || activeCockpitMode === "ai") && comfortPrompt
-    ? `${comfortPrompt.personId ?? ""}:${comfortPrompt.localDate}` : null;
+  const visibleComfortPrompt = preferences.comfortReminderEnabled ? comfortPrompt : null;
+  const comfortPromptKey = providerFlags.codex && (activeCockpitMode === "codex" || activeCockpitMode === "ai") && visibleComfortPrompt
+    ? `${visibleComfortPrompt.personId ?? ""}:${visibleComfortPrompt.localDate}` : null;
+  const canKeepComfortCurve = useMemo(() => {
+    if (!visibleComfortPrompt) return false;
+    const recordDates = runtimeState.comfortFeedback
+      .filter(record => (record.personId ?? null) === (visibleComfortPrompt.personId ?? null) && record.localDate <= visibleComfortPrompt.localDate)
+      .map(record => record.localDate);
+    return new Set(recordDates).size >= 14;
+  }, [runtimeState.comfortFeedback, visibleComfortPrompt]);
   useEffect(() => {
     if (simulatePets || !comfortPromptKey) {
       autoExpandedComfortPrompt.current = null;
@@ -1443,7 +1460,8 @@ export default function App() {
       weeklyPersonCosts={weeklyPersonCosts}
       dailyRecommendation={dailyRecommendation}
       personalUsageCalibration={personalUsageCalibration}
-      comfortPrompt={comfortPrompt}
+      comfortPrompt={visibleComfortPrompt}
+      onKeepComfortCurve={canKeepComfortCurve ? () => savePreferences({ ...preferencesRef.current, comfortReminderEnabled: false }) : undefined}
       comfortSaving={comfortSaving}
       comfortSaveError={comfortSaveError ?? (comfortSyncError ? (language === "en" ? "Synced comfort records could not be read; local records are preserved." : "同步体验暂时无法读取，本地记录已保留。") : null)}
       onComfortSelect={handleComfortSelect}

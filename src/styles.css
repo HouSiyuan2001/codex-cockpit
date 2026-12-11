@@ -2388,6 +2388,8 @@ textarea {
 .comfort-feedback-option--overloaded svg { color: #d27e5f; }
 .comfort-feedback-option--comfortable svg { color: #6689d8; }
 .comfort-feedback-option--idle svg { color: #7d79d7; }
+.comfort-feedback-keep { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; margin-top: 8px; font-size: calc(9px * var(--ui-font-scale, 1)); color: var(--glass-muted, #9babbc); }
+.comfort-feedback-keep .usage-text-button { padding: 3px; text-decoration: underline; text-underline-offset: 2px; }
 .comfort-feedback-panel footer { margin-top: 8px; }
 .comfort-feedback-panel footer span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comfort-curve-panel { margin-top: 10px; padding: 8px 10px 7px; background: rgba(248, 252, 251, .56); }

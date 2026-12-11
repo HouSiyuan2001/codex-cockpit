@@ -433,6 +433,11 @@ describe("ControlCenter essentials", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Keep expanded" }));
     expect(onPreferences).toHaveBeenCalledWith(expect.objectContaining({ stayExpanded: true }));
 
+    const reminder = screen.getByRole("checkbox", { name: "Daily comfort reminder" });
+    expect(reminder).toBeChecked();
+    fireEvent.click(reminder);
+    expect(onPreferences).toHaveBeenCalledWith(expect.objectContaining({ comfortReminderEnabled: false }));
+
     fireEvent.change(screen.getByRole("slider", { name: "Text size" }), { target: { value: "1.3" } });
     expect(onPreferences).toHaveBeenCalledWith(expect.objectContaining({ fontScale: 1.3 }));
   });

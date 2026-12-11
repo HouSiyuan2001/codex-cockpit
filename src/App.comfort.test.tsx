@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { EMPTY_RUNTIME_STATE } from "./lib/activity";
 import { DEFAULT_WIDGET_PREFERENCES } from "./lib/preferences";
-import type { ClaudeQuota, CockpitMode, ComfortFeedbackRecord, ProviderSnapshot, ResetForecast, ResetWatch, RuntimeState } from "./types";
-import { fetchCodexResetForecast, fetchWebsiteResetProbability, setWidgetExpanded, syncCompactWidgetSize, openControlCenterWindow, openExternalUrl, closeControlCenterWindow, listenDesktopEvents } from "./lib/bridge";
+import type { ClaudeQuota, CockpitMode, ComfortFeedbackRecord, ProviderSnapshot, ResetForecast, ResetWatch, RuntimeState, WidgetPreferences } from "./types";
+import { fetchCodexResetForecast, fetchWebsiteResetProbability, setWidgetExpanded, syncCompactWidgetSize, openControlCenterWindow, openExternalUrl, closeControlCenterWindow, listenDesktopEvents, updatePreferences } from "./lib/bridge";
 import type { TokeiUsage } from "./lib/tokeiUsage";
 import { savePersonPlan, planDateKey } from "./lib/personPlanSync";
 import { checkForAppUpdate, discardAppUpdate, downloadAppUpdate, installAppUpdate, type AppUpdateInfo } from "./lib/appUpdate";
@@ -44,7 +44,7 @@ vi.mock("./components/QuotaCard", () => ({
   capsuleLogicalWidth: () => 100,
   QuotaIsland: ({ onActivate }: { onActivate: () => void }) => <button onClick={onActivate}>expand</button>,
   QuotaOrb: ({ onActivate }: { onActivate: () => void }) => <button onClick={onActivate}>expand</button>,
-  QuotaCard: ({ onHover, onControlOpen, onOpenResetForecast, onRefresh, controlCenter, resetForecast, resetWatch, resetRiskSource, dailyRecommendation, onResetRiskChange, comfortPrompt, onCockpitModeChange, onDiagnostics, updateOpen, diagnosticsOpen }: { onHover: (value: boolean) => void; onControlOpen: () => void; onOpenResetForecast: (url: string) => void; onRefresh: () => void; controlCenter: React.ReactNode; resetForecast: ResetForecast | null; resetWatch: ResetWatch | null; resetRiskSource: string; dailyRecommendation: { resetRiskPercent: number; targetPercent: number } | null; onResetRiskChange: (value: number | null) => void; comfortPrompt: { localDate: string } | null; onCockpitModeChange: (mode: CockpitMode) => void; onDiagnostics: () => void; updateOpen: boolean; diagnosticsOpen: boolean }) => <div>
+  QuotaCard: ({ onHover, onControlOpen, onOpenResetForecast, onRefresh, controlCenter, resetForecast, resetWatch, resetRiskSource, dailyRecommendation, onResetRiskChange, comfortPrompt, onKeepComfortCurve, onCockpitModeChange, onDiagnostics, updateOpen, diagnosticsOpen }: { onHover: (value: boolean) => void; onControlOpen: () => void; onOpenResetForecast: (url: string) => void; onRefresh: () => void; controlCenter: React.ReactNode; resetForecast: ResetForecast | null; resetWatch: ResetWatch | null; resetRiskSource: string; dailyRecommendation: { resetRiskPercent: number; targetPercent: number } | null; onResetRiskChange: (value: number | null) => void; comfortPrompt: { localDate: string } | null; onKeepComfortCurve?: () => void; onCockpitModeChange: (mode: CockpitMode) => void; onDiagnostics: () => void; updateOpen: boolean; diagnosticsOpen: boolean }) => <div>
     <button onClick={() => { onHover(false); onControlOpen(); }}>leave then open control</button>
     <button onClick={() => onOpenResetForecast("https://codex-resets.com/")}>open reset watch</button>
     <button onClick={() => onHover(false)}>leave widget</button>
@@ -55,6 +55,7 @@ vi.mock("./components/QuotaCard", () => ({
     <button onClick={onDiagnostics}>open diagnostics</button>
     <output data-testid="panel-state">{updateOpen ? "update" : diagnosticsOpen ? "diagnostics" : "none"}</output>
     <output data-testid="pending-comfort">{comfortPrompt?.localDate ?? "none"}</output>
+    {onKeepComfortCurve && <button onClick={onKeepComfortCurve}>keep comfort curve</button>}
     <button onClick={onRefresh}>quota refresh</button>
     <output data-testid="reset-sources">{JSON.stringify({ model: resetForecast?.tomorrowRiskPercent, website: resetWatch?.resetChancePercent, signalKind: resetWatch?.signalKind, planning: dailyRecommendation?.resetRiskPercent, source: resetRiskSource, target: dailyRecommendation?.targetPercent })}</output>
     <button onClick={() => onResetRiskChange(70)}>manual risk</button>
@@ -68,6 +69,8 @@ vi.mock("./components/ControlCenter", () => ({
     page: string;
     comfortFeedback: ComfortFeedbackRecord[];
     comfortSaveError: string | null;
+    preferences: WidgetPreferences;
+    onPreferences: (value: WidgetPreferences) => void;
     onComfortFeedback: (date: string, comfort: "comfortable") => void;
     onComfortSnapshotRefresh: (date: string) => void;
     onCheckUpdate: () => void;
@@ -78,6 +81,7 @@ vi.mock("./components/ControlCenter", () => ({
     <button onClick={props.onCheckUpdate}>check update</button>
     {props.updateContent}
     <button onClick={props.onClose}>close control</button>
+    <button onClick={() => props.onPreferences({ ...props.preferences, comfortReminderEnabled: true })}>enable comfort reminder</button>
     <button onClick={() => props.onComfortFeedback(LOCAL_DATE, "comfortable")}>save comfort</button>
     <button onClick={() => props.onComfortSnapshotRefresh(LOCAL_DATE)}>refresh token snapshot</button>
     <output data-testid="comfort-state">{JSON.stringify(props.comfortFeedback)}</output>
@@ -318,6 +322,7 @@ describe("App comfort persistence regressions", () => {
 
     render(<App />);
     expect(await screen.findByTestId("pending-comfort")).toHaveTextContent(LOCAL_DATE);
+    expect(screen.queryByRole("button", { name: "keep comfort curve" })).not.toBeInTheDocument();
     await waitFor(() => expect(vi.mocked(setWidgetExpanded).mock.calls.some(call => call[0] === true)).toBe(true));
 
     fireEvent.click(screen.getByRole("button", { name: "leave widget" }));
@@ -327,6 +332,43 @@ describe("App comfort persistence regressions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "expand" }));
     expect(await screen.findByTestId("pending-comfort")).toHaveTextContent(LOCAL_DATE);
+  });
+  it("honors a saved reminder opt-out and resumes reminders from settings", async () => {
+    mocks.getPreferences.mockResolvedValue({ ...DEFAULT_WIDGET_PREFERENCES, comfortReminderEnabled: false });
+    mocks.promptTarget = { localDate: LOCAL_DATE, isCatchUp: true };
+
+    await expandApp();
+    expect(screen.getByTestId("pending-comfort")).toHaveTextContent("none");
+    expect(screen.getByTestId("comfort-state")).toHaveTextContent('"comfort":"idle"');
+    expect(mocks.updateRuntimeState.mock.calls.every(([state]) => state.comfortPromptedDates.length === 0)).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "enable comfort reminder" }));
+    await waitFor(() => expect(screen.getByTestId("pending-comfort")).toHaveTextContent(LOCAL_DATE));
+    expect(updatePreferences).toHaveBeenLastCalledWith(expect.objectContaining({ comfortReminderEnabled: true }));
+  });
+  it.each([13, 14])("offers to keep the comfort curve after 14 answered days (%i recorded)", async (days) => {
+    const records = Array.from({ length: days }, (_, index) => ({
+      ...feedback(),
+      localDate: `2026-08-${String(index + 1).padStart(2, "0")}`,
+    }));
+    mocks.initialRuntime = {
+      ...structuredClone(EMPTY_RUNTIME_STATE), comfortPersonId: "person-a",
+      comfortFeedback: [...records, { ...feedback(), personId: "person-b" }],
+    };
+    mocks.promptTarget = { localDate: LOCAL_DATE, isCatchUp: true };
+
+    render(<App />);
+    expect(await screen.findByTestId("pending-comfort")).toHaveTextContent(LOCAL_DATE);
+    const accept = screen.queryByRole("button", { name: "keep comfort curve" });
+    if (days === 13) {
+      expect(accept).not.toBeInTheDocument();
+      return;
+    }
+    expect(accept).toBeInTheDocument();
+    fireEvent.click(accept!);
+    expect(screen.getByTestId("pending-comfort")).toHaveTextContent("none");
+    expect(updatePreferences).toHaveBeenLastCalledWith(expect.objectContaining({ comfortReminderEnabled: false }));
+    expect(JSON.parse(screen.getByTestId("comfort-state").textContent ?? "[]")).toHaveLength(15);
   });
   it("keeps the open panel anchored when switching back to a mode with a comfort check-in", async () => {
     mocks.initialRuntime = { ...structuredClone(EMPTY_RUNTIME_STATE), comfortPersonId: "person-a" };

@@ -2,6 +2,8 @@
 
 ## 1.1.4 - 2026-12-11
 
+- Add an optional daily Codex comfort reminder and let users stop it after 14 answered days while keeping their feedback.
+
 - Document the v1.1.4 desktop changes
 - Fix Antigravity quota rollover and Windows widget frame handoff
 - Fix Antigravity background quota reads and compact widget resizing
