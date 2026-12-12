@@ -198,7 +198,7 @@ export function DesignPlayground() {
         <div className="screenshot-stage screenshot-stage--states" style={style}>
           {[74, 35, 8].map((mode) => (
             <div className="design-card-frame" key={mode}>
-              <QuotaCard snapshot={makePreview(mode as PreviewMode)} snapshots={previewSnapshots(makePreview(mode as PreviewMode))} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} onSelectProvider={noSelect} onLock={noop} onToggleStayExpanded={noop} onLanguage={noop} onDrag={noop} onHover={noop} isConsuming={mode === 35} consumingProviders={mode === 35 ? codexConsuming : noConsumingProviders} />
+              <QuotaCard snapshot={makePreview(mode as PreviewMode)} snapshots={previewSnapshots(makePreview(mode as PreviewMode))} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} onSelectProvider={noSelect} onLock={noop} onLanguage={noop} onDrag={noop} onHover={noop} isConsuming={mode === 35} consumingProviders={mode === 35 ? codexConsuming : noConsumingProviders} />
             </div>
           ))}
         </div>
@@ -209,7 +209,7 @@ export function DesignPlayground() {
       return (
         <div className="screenshot-stage" style={style}>
           <div className="design-card-frame">
-            <QuotaCard snapshot={preview} snapshots={previewSnapshots(preview)} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} onSelectProvider={noSelect} onLock={noop} onToggleStayExpanded={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} updateOpen updateState={readyUpdate} />
+            <QuotaCard snapshot={preview} snapshots={previewSnapshots(preview)} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} onSelectProvider={noSelect} onLock={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} updateOpen updateState={readyUpdate} />
           </div>
         </div>
       );
@@ -219,7 +219,7 @@ export function DesignPlayground() {
       return (
         <div className={`screenshot-stage screenshot-stage--insights${captureMode ? " screenshot-stage--capture" : ""}`} style={style}>
           <div className="design-card-frame">
-            <QuotaCard snapshot={preview} snapshots={previewSnapshots(preview)} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} dailyUsage={previewDailyUsage} resetForecast={previewResetForecast} initialInsightsOpen onSelectProvider={noSelect} onLock={noop} onToggleStayExpanded={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} />
+            <QuotaCard snapshot={preview} snapshots={previewSnapshots(preview)} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} dailyUsage={previewDailyUsage} resetForecast={previewResetForecast} initialInsightsOpen onSelectProvider={noSelect} onLock={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} />
           </div>
         </div>
       );
@@ -229,7 +229,7 @@ export function DesignPlayground() {
       return (
         <div className="screenshot-stage" style={style}>
           <div className="design-card-frame">
-            <QuotaCard snapshot={preview} snapshots={previewSnapshots(preview)} preferences={{ ...sortedPreferences, compactLayout, expandedLayout, colorTheme, appearanceMode: resolvedAppearance, riskFirst: activePreferences.riskFirst }} resolvedAppearance={resolvedAppearance} history={previewHistory} onSelectProvider={noSelect} onReorderProviders={noop} onLock={noop} onToggleStayExpanded={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} recentCodexReset={{ detectedAt: new Date().toISOString(), resetAt: new Date().toISOString(), source: "window" }} />
+            <QuotaCard snapshot={preview} snapshots={previewSnapshots(preview)} preferences={{ ...sortedPreferences, compactLayout, expandedLayout, colorTheme, appearanceMode: resolvedAppearance, riskFirst: activePreferences.riskFirst }} resolvedAppearance={resolvedAppearance} history={previewHistory} onSelectProvider={noSelect} onReorderProviders={noop} onLock={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} recentCodexReset={{ detectedAt: new Date().toISOString(), resetAt: new Date().toISOString(), source: "window" }} />
           </div>
         </div>
       );
@@ -242,7 +242,7 @@ export function DesignPlayground() {
             ? compactLayout === "bar"
               ? <QuotaIsland snapshot={displayedPreview} snapshots={activeSnapshots} language="en" colorTheme={colorTheme} accentColor={activePreferences.accentColor} resolvedAppearance={resolvedAppearance} onSelectProvider={setSelectedProvider} onDrag={noop} onActivate={noop} />
               : <QuotaOrb snapshot={activePreview} language="en" compactLayout={compactLayout} colorTheme={colorTheme} accentColor={activePreferences.accentColor} resolvedAppearance={resolvedAppearance} onDrag={() => {}} onActivate={() => {}} />
-            : <QuotaCard snapshot={displayedPreview} snapshots={activeSnapshots} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} dailyUsage={previewDailyUsage} resetForecast={previewResetForecast} onSelectProvider={setSelectedProvider} onLock={noop} onToggleStayExpanded={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} initialShowCreditTip={showCreditTip} />}
+            : <QuotaCard snapshot={displayedPreview} snapshots={activeSnapshots} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} dailyUsage={previewDailyUsage} resetForecast={previewResetForecast} onSelectProvider={setSelectedProvider} onLock={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} initialShowCreditTip={showCreditTip} />}
         </div>
       </div>
     );
@@ -261,7 +261,7 @@ export function DesignPlayground() {
             ? compactLayout === "bar"
               ? <QuotaIsland snapshot={displayedPreview} snapshots={activeSnapshots} colorTheme={colorTheme} accentColor={activePreferences.accentColor} resolvedAppearance={resolvedAppearance} onSelectProvider={setSelectedProvider} onDrag={noop} onActivate={noop} />
               : <QuotaOrb snapshot={activePreview} compactLayout={compactLayout} colorTheme={colorTheme} accentColor={activePreferences.accentColor} resolvedAppearance={resolvedAppearance} onDrag={() => {}} onActivate={() => {}} />
-            : <QuotaCard snapshot={displayedPreview} snapshots={activeSnapshots} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} dailyUsage={previewDailyUsage} resetForecast={previewResetForecast} onSelectProvider={setSelectedProvider} onLock={noop} onToggleStayExpanded={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} />}
+            : <QuotaCard snapshot={displayedPreview} snapshots={activeSnapshots} preferences={activePreferences} resolvedAppearance={resolvedAppearance} history={previewHistory} dailyUsage={previewDailyUsage} resetForecast={previewResetForecast} onSelectProvider={setSelectedProvider} onLock={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={noConsumingProviders} />}
         </div>
       </section>
       <aside className="design-controls">

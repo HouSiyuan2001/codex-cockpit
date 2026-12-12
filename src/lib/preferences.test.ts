@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_WIDGET_PREFERENCES, defaultFontScaleForPlatform, effectiveCompactLayout, effectiveStayExpanded, normalizeWidgetPreferences, syncDailyBudgetToSuggestion } from "./preferences";
+import { DEFAULT_WIDGET_PREFERENCES, defaultFontScaleForPlatform, effectiveCompactLayout, normalizeWidgetPreferences, syncDailyBudgetToSuggestion } from "./preferences";
 import { UI_FONT_OPTIONS } from "./fonts";
 
 describe("widget preference migration", () => {
@@ -64,14 +64,11 @@ describe("widget preference migration", () => {
     expect(normalizeWidgetPreferences({ personRingColors: { alex: "#123456", bad: "red;url(x)" } }).personRingColors).toEqual({ alex: "#123456" });
     expect(normalizeWidgetPreferences({}).personRingColors).toEqual({});
   });
-  it("uses a capsule for focused Codex and preserves the keep-expanded preference", () => {
-    const focused = { ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, stayExpanded: true, compactLayout: "ring" as const };
+  it("uses a capsule for focused Codex and the configured layout otherwise", () => {
+    const focused = { ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, compactLayout: "ring" as const };
     expect(effectiveCompactLayout(focused, "codex")).toBe("capsule");
-    expect(effectiveStayExpanded(focused)).toBe(true);
-    expect(effectiveStayExpanded({ ...focused, stayExpanded: false })).toBe(false);
     const standard = { ...focused, codexFocusMode: false };
     expect(effectiveCompactLayout(standard, "codex")).toBe("ring");
-    expect(effectiveStayExpanded(standard)).toBe(true);
   });
 
   it("fills new quality-of-life settings for legacy preferences", () => {

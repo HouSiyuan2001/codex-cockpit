@@ -728,16 +728,24 @@ describe("App control surface regressions", () => {
     expect(vi.mocked(setWidgetExpanded).mock.calls.filter(call => call[0] === false)).toHaveLength(0);
   });
 
-  it.each([false, true])("honors stayExpanded=%s on explicit close and collapses at most once", async (stayExpanded) => {
-    mocks.getPreferences.mockResolvedValue({
-      ...DEFAULT_WIDGET_PREFERENCES, stayExpanded, codexFocusMode: true, geminiEnabled: true, cockpitMode: "ai",
-    });
-    if (stayExpanded) {
-      render(<App />);
-      await screen.findByRole("button", { name: "leave widget" });
-    } else {
-      await expandApp();
-    }
+  it.each([false, true])("collapses on pointer exit with an old keep-expanded preference (Codex focus: %s)", async (codexFocusMode) => {
+    const legacyPreferences = { ...DEFAULT_WIDGET_PREFERENCES, stayExpanded: true, codexFocusMode, geminiEnabled: true };
+    mocks.getPreferences.mockResolvedValue(legacyPreferences);
+    await expandApp();
+    await waitFor(() => expect(vi.mocked(setWidgetExpanded).mock.calls.some(call => call[0] === true)).toBe(true));
+
+    fireEvent.click(screen.getByRole("button", { name: "leave widget" }));
+
+    expect(await screen.findByRole("button", { name: "expand" })).toBeInTheDocument();
+    expect(vi.mocked(setWidgetExpanded).mock.calls.filter(call => call[0] === false)).toHaveLength(1);
+  });
+
+  it("collapses only once on explicit control center close with an old keep-expanded preference", async () => {
+    const legacyPreferences = {
+      ...DEFAULT_WIDGET_PREFERENCES, stayExpanded: true, codexFocusMode: true, geminiEnabled: true, cockpitMode: "ai" as const,
+    };
+    mocks.getPreferences.mockResolvedValue(legacyPreferences);
+    await expandApp();
     await waitFor(() => expect(vi.mocked(setWidgetExpanded).mock.calls.some(call => call[0] === true)).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "leave then open control" }));
     await waitFor(() => expect(openControlCenterWindow).toHaveBeenCalledOnce());
@@ -747,10 +755,9 @@ describe("App control surface regressions", () => {
     fireEvent.click(screen.getByRole("button", { name: "close control" }));
 
     await waitFor(() => expect(closeControlCenterWindow).toHaveBeenCalledOnce());
-    if (!stayExpanded) expect(await screen.findByRole("button", { name: "expand" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "expand" })).toBeInTheDocument();
     await new Promise(resolve => setTimeout(resolve, 100));
-    expect(vi.mocked(syncCompactWidgetSize)).toHaveBeenCalledTimes(stayExpanded ? 0 : 1);
+    expect(vi.mocked(syncCompactWidgetSize)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(setWidgetExpanded).mock.calls.filter(call => call[0] === false)).toHaveLength(0);
-    if (stayExpanded) expect(screen.queryByRole("button", { name: "expand" })).not.toBeInTheDocument();
   });
 });

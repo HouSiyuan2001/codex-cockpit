@@ -86,8 +86,6 @@ pub struct WidgetPreferences {
     pub locked: bool,
     #[serde(default = "default_always_on_top")]
     pub always_on_top: bool,
-    #[serde(default)]
-    pub stay_expanded: bool,
     #[serde(default = "default_true")]
     pub comfort_reminder_enabled: bool,
     #[serde(default = "default_pinned_provider")]
@@ -253,7 +251,6 @@ impl Default for WidgetPreferences {
             reset_risk_manual_enabled: false,
             locked: false,
             always_on_top: true,
-            stay_expanded: false,
             comfort_reminder_enabled: true,
             pinned_provider: Some("codex".into()),
             provider_order: default_provider_order(),
@@ -588,6 +585,19 @@ mod tests {
         saved["automaticUpdates"] = true.into();
         let opted_in: WidgetPreferences = serde_json::from_value(saved).unwrap();
         assert!(opted_in.automatic_updates);
+    }
+
+    #[test]
+    fn ignores_removed_keep_expanded_flag_when_loading_and_saving_old_preferences() {
+        let preferences = WidgetPreferences::from_disk_json(
+            r#"{"stayExpanded":true,"codexFocusMode":true,"fontScale":1.75}"#,
+        )
+        .unwrap()
+        .normalized();
+        assert!(preferences.codex_focus_mode);
+        assert_eq!(preferences.font_scale, 1.75);
+        let saved = serde_json::to_value(preferences).unwrap();
+        assert!(saved.get("stayExpanded").is_none());
     }
 
     #[test]

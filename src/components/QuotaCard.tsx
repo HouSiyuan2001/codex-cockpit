@@ -2,7 +2,7 @@ import { ClaudeConnectionIndicator } from "./ClaudeConnectionIndicator";
 import { useCapsuleGlass } from "../hooks/useCapsuleGlass";
 import type { useSharedClaudeQuota } from "../hooks/useClaudeUsage";
 import { USAGE_TIME_ZONE } from "../lib/usageDay";
-import { ArrowClockwise, ArrowsInSimple, ArrowsOutSimple, Bell, CaretRight, CheckCircle, ClockCounterClockwise, CloudArrowDown, CloudSlash, DotsSixVertical, Gauge, GearSix, Pulse, PushPin, PushPinSlash, SignIn, SpinnerGap, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowClockwise, Bell, CaretRight, CheckCircle, ClockCounterClockwise, CloudArrowDown, CloudSlash, DotsSixVertical, Gauge, GearSix, Pulse, PushPin, PushPinSlash, SignIn, SpinnerGap, WarningCircle, X } from "@phosphor-icons/react";
 import { memo, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { clampPercent, formatDateTime, formatResetDate, formatResetTime, quotaTier } from "../lib/format";
 import { copy, normalizeLanguage, resetForecastLabel, resetForecastTitle } from "../lib/i18n";
@@ -70,7 +70,6 @@ interface Props {
   onSelectProvider: (provider: ProviderId) => void;
   onReorderProviders?: (order: ProviderId[]) => void;
   onLock: () => void;
-  onToggleStayExpanded?: () => void;
   onLanguage: () => void;
   onDrag: () => void;
   onHover: (hovered: boolean) => void;
@@ -780,7 +779,6 @@ export const QuotaCard = memo(function QuotaCard({
   onSelectProvider,
   onReorderProviders = () => undefined,
   onLock,
-  onToggleStayExpanded = () => undefined,
   onLanguage,
   onDrag,
   onHover,
@@ -1292,9 +1290,6 @@ export const QuotaCard = memo(function QuotaCard({
             <button className={controlOpen ? "control-action control-action--active" : "control-action"} onClick={onControlOpen} aria-label={language === "en" ? "Control center" : "\u63a7\u5236\u4e2d\u5fc3"} title={language === "en" ? "Control center" : "\u63a7\u5236\u4e2d\u5fc3"}><GearSix /></button>
             <button onClick={onDiagnostics} aria-label={t.diagnostics} title={t.diagnostics}><Pulse /></button>
             <button className="language-button" onClick={onLanguage} aria-label={t.switchLanguage} title={t.switchLanguage}>{language === "en" ? "\u4e2d" : "EN"}</button>
-            <button className={preferences.stayExpanded ? "expand-button expand-button--active" : "expand-button"} onClick={onToggleStayExpanded} aria-pressed={preferences.stayExpanded} aria-label={preferences.stayExpanded ? t.keepExpandedOff : t.keepExpandedOn} title={preferences.stayExpanded ? t.keepExpandedOff : t.keepExpandedOn}>
-              {preferences.stayExpanded ? <ArrowsInSimple weight="bold" /> : <ArrowsOutSimple />}
-            </button>
             <button onClick={onLock} aria-label={preferences.alwaysOnTop ? t.pinOff : t.pinOn} title={preferences.alwaysOnTop ? t.pinOff : t.pinOn}>
               {preferences.alwaysOnTop ? <PushPin /> : <PushPinSlash />}
             </button>

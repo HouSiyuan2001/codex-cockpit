@@ -20,7 +20,6 @@ export const DEFAULT_WIDGET_PREFERENCES: WidgetPreferences = {
   resetRiskManualEnabled: false,
   locked: false,
   alwaysOnTop: true,
-  stayExpanded: false,
   comfortReminderEnabled: true,
   pinnedProvider: "codex",
   providerOrder: DEFAULT_PROVIDER_ORDER,
@@ -60,10 +59,6 @@ export const DEFAULT_WIDGET_PREFERENCES: WidgetPreferences = {
 
 export function effectiveCompactLayout(preferences: WidgetPreferences, provider: ProviderId | null): WindowCompactLayout {
   return preferences.codexFocusMode && provider === "codex" ? "capsule" : preferences.compactLayout;
-}
-
-export function effectiveStayExpanded(preferences: WidgetPreferences): boolean {
-  return preferences.stayExpanded;
 }
 
 const providerSet = new Set<ProviderId>(DEFAULT_PROVIDER_ORDER);
@@ -144,7 +139,6 @@ export function normalizeWidgetPreferences(value: LegacyWidgetPreferences | null
     resetRiskManualEnabled: candidate.resetRiskManualEnabled === true,
     locked: booleanValue(candidate.locked, DEFAULT_WIDGET_PREFERENCES.locked),
     alwaysOnTop: booleanValue(candidate.alwaysOnTop, DEFAULT_WIDGET_PREFERENCES.alwaysOnTop),
-    stayExpanded: booleanValue(candidate.stayExpanded, DEFAULT_WIDGET_PREFERENCES.stayExpanded),
     comfortReminderEnabled: booleanValue(candidate.comfortReminderEnabled, DEFAULT_WIDGET_PREFERENCES.comfortReminderEnabled),
     pinnedProvider,
     providerOrder: normalizeProviderOrder(Array.isArray(candidate.providerOrder) ? candidate.providerOrder as ProviderId[] : DEFAULT_PROVIDER_ORDER),

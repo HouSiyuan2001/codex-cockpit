@@ -20,7 +20,7 @@ describe("person plan projection", () => {
     expect(planPreferences(enabled, {}, "2026-09-11")).toBeNull();
   });
   it("updates only allowlisted plan fields and preserves device preferences", () => {
-    const initial = { ...DEFAULT_WIDGET_PREFERENCES, dailyBudgetPercent: 10, fontScale: 1.5, stayExpanded: true };
+    const initial = { ...DEFAULT_WIDGET_PREFERENCES, dailyBudgetPercent: 10, fontScale: 1.5, comfortReminderEnabled: false };
     const result = planPreferences(initial, { dailyBudgetPercent: 25, resetRiskOverridePercent: null }, "2026-09-11");
     expect(result).toEqual({ ...initial, dailyBudgetPercent: 25, dailyBudgetLocalDate: "2026-09-11", resetRiskOverridePercent: null });
   });

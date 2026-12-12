@@ -414,7 +414,7 @@ describe("ControlCenter essentials", () => {
 
   it("applies the essential appearance and behavior preferences", () => {
     const onPreferences = vi.fn();
-    const preferences: WidgetPreferences = { ...DEFAULT_WIDGET_PREFERENCES, language: "en", stayExpanded: false };
+    const preferences: WidgetPreferences = { ...DEFAULT_WIDGET_PREFERENCES, language: "en" };
     renderControlCenter(vi.fn(), onPreferences, vi.fn(), preferences);
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 
@@ -430,8 +430,7 @@ describe("ControlCenter essentials", () => {
     fireEvent.click(screen.getByRole("radio", { name: "中文" }));
     expect(onPreferences).toHaveBeenCalledWith(expect.objectContaining({ language: "zh-CN" }));
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Keep expanded" }));
-    expect(onPreferences).toHaveBeenCalledWith(expect.objectContaining({ stayExpanded: true }));
+    expect(screen.queryByRole("checkbox", { name: "Keep expanded" })).not.toBeInTheDocument();
 
     const reminder = screen.getByRole("checkbox", { name: "Daily comfort reminder" });
     expect(reminder).toBeChecked();

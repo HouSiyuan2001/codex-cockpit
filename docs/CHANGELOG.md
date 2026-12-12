@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.5 - 2026-12-11
+
+- Add GPT-6.3 Astra to the bundled Standard API cost estimates, including long-context rates.
+- Remove Keep expanded so the floating panel collapses on pointer exit, including for users who enabled it in earlier versions.
+
 ## 1.1.4 - 2026-12-11
 
 - Add an optional daily Codex comfort reminder and let users stop it after 14 answered days while keeping their feedback.

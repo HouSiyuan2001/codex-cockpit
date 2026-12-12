@@ -38,7 +38,7 @@ import { buildTodayQuotaAdvice, dailyUsageRatio } from "./lib/todayQuota";
 import { buildOfficialDailyUsageHistory, compactOfficialQuotaHistory } from "./lib/officialUsage";
 import { mergeSnapshots } from "./lib/snapshots";
 import { canSendNotification, EMPTY_RUNTIME_STATE, isQuietHour, normalizeRuntimeState, recordSnapshotActivity } from "./lib/activity";
-import { DEFAULT_WIDGET_PREFERENCES, effectiveCompactLayout, effectiveStayExpanded, normalizeWidgetPreferences } from "./lib/preferences";
+import { DEFAULT_WIDGET_PREFERENCES, effectiveCompactLayout, normalizeWidgetPreferences } from "./lib/preferences";
 import { resolveAppearanceMode, systemPrefersDark } from "./lib/appearance";
 import { appendComfortFeedback, appendComfortPromptedDate, buildComfortPrompt, createComfortFeedbackRecord, getPersonComfortPromptTarget, nextComfortReminderAt, personalizeComfortCurve } from "./lib/comfortFeedback";
 import { buildPersonQuotaAllocation } from "./lib/personQuotaAllocation";
@@ -608,7 +608,7 @@ export default function App() {
     controlOpenRef.current = false;
     setControlOpen(false);
     // Panel switches keep the widget expanded; explicit close uses the layout effect.
-    if (collapse && !effectiveStayExpanded(preferencesRef.current)) setCompact(true);
+    if (collapse) setCompact(true);
   }, []);
 
   const openVolcengineDiagnostics = useCallback(async () => {
@@ -744,7 +744,6 @@ export default function App() {
     ? orderedSnapshots.find((item) => item.provider === preferences.pinnedProvider) ?? orderedSnapshots[0]
     : orderedSnapshots[activeIndex % Math.max(1, orderedSnapshots.length)];
   const compactLayout = effectiveCompactLayout(preferences, current?.provider ?? null);
-  const stayExpanded = effectiveStayExpanded(preferences);
   // Token experience is not a quota percentage. Keep the quota policy's default
   // reference independent from every person's new token feedback and legacy data.
   const comfortCurve = useMemo(() => personalizeComfortCurve([]), []);
@@ -1083,7 +1082,7 @@ export default function App() {
       collapseTimer.current = null;
     }
     setHovered(value);
-    if (!value && (stayExpanded || controlOpen || controlOpenRef.current || diagnosticsOpen || updateOpen)) return;
+    if (!value && (controlOpen || controlOpenRef.current || diagnosticsOpen || updateOpen)) return;
     // Re-centering the native control-center window can fire a fresh mouse
     // enter event. Keep that event from enqueueing a normal widget resize.
     if (value && (controlOpen || controlOpenRef.current)) return;
@@ -1163,7 +1162,7 @@ export default function App() {
           setOperationError("Widget collapse failed.");
         });
     }, usesWidgetMorph() ? 280 : 60);
-  }, [compact, compactCapsuleHeight, compactCapsuleWidth, compactLayout, controlOpen, diagnosticsOpen, refreshQuotas, stayExpanded, updateOpen]);
+  }, [compact, compactCapsuleHeight, compactCapsuleWidth, compactLayout, controlOpen, diagnosticsOpen, refreshQuotas, updateOpen]);
 
   const visibleComfortPrompt = preferences.comfortReminderEnabled ? comfortPrompt : null;
   const comfortPromptKey = providerFlags.codex && (activeCockpitMode === "codex" || activeCockpitMode === "ai") && visibleComfortPrompt
@@ -1253,41 +1252,9 @@ export default function App() {
   }, [handleHover]);
 
   useEffect(() => {
-    if (!stayExpanded || controlOpen) return;
-    if (collapseTimer.current !== null) window.clearTimeout(collapseTimer.current);
-    hoverTargetExpanded.current = true;
-    delete document.documentElement.dataset.widgetCollapsing;
-    widgetTransitioning.current = true;
-    setWidgetSurfaceSizing(true);
-    setCompact(false);
-    const sequence = ++hoverSequence.current;
-    void waitForSurfacePaint()
-      .then(() => hoverSequence.current === sequence ? setWidgetExpanded(true, compactLayout, measureExpandedContentHeight()) : undefined)
-      .then(() => {
-        if (hoverSequence.current !== sequence) return;
-        widgetTransitioning.current = false;
-        setWidgetSurfaceSizing(false);
-        window.dispatchEvent(new Event("resize"));
-      })
-      .catch(() => {
-        if (hoverSequence.current === sequence) {
-          widgetTransitioning.current = false;
-          setWidgetSurfaceSizing(false);
-          setOperationError("Widget expand failed.");
-        }
-      });
-    return () => {
-      if (hoverSequence.current !== sequence) return;
-      hoverSequence.current += 1;
-      widgetTransitioning.current = false;
-      setWidgetSurfaceSizing(false);
-    };
-  }, [compactLayout, controlOpen, stayExpanded]);
-
-  useEffect(() => {
-    if (!compact || stayExpanded || controlOpen || controlOpenRef.current || widgetTransitioning.current) return;
+    if (!compact || controlOpen || controlOpenRef.current || widgetTransitioning.current) return;
     void syncCompactWidgetSize(compactLayout, compactCapsuleWidth, compactCapsuleHeight).catch(() => setOperationError("Widget layout resize failed."));
-  }, [compact, compactCapsuleHeight, compactCapsuleWidth, compactLayout, controlOpen, stayExpanded]);
+  }, [compact, compactCapsuleHeight, compactCapsuleWidth, compactLayout, controlOpen]);
 
   useEffect(() => {
     if (compact || controlOpen) return;
@@ -1501,7 +1468,6 @@ export default function App() {
         if (preferences.pinnedProvider) savePreferences({ ...preferences, pinnedProvider: provider });
       }}
       onLanguage={() => savePreferences({ ...preferences, language: nextLanguage(language) })}
-      onToggleStayExpanded={() => savePreferences({ ...preferences, stayExpanded: !preferences.stayExpanded })}
       onReorderProviders={(providerOrder) => {
         const visibleOrder = providerOrder.filter((provider) => orderedSnapshots.some((item) => item.provider === provider));
         const nextIndex = visibleOrder.indexOf(current.provider);

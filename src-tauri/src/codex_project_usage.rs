@@ -533,8 +533,10 @@ impl Pricing {
         // against the exact official model pages on 2026-10-12. See
         // docs/LOCAL-PRICING.md for sources and estimation limits.
         // GPT-6.1 Terra checked on 2026-10-27; GPT-6.2 Astra and Sol on 2026-11-17.
+        // GPT-6.3 Astra checked on 2026-12-11.
         // Existing catalog entries and local overrides take precedence.
         for (id, input, cache_read, output) in [
+            ("openai/gpt-6.3-astra", 8.0, 0.40, 40.0),
             ("openai/gpt-6.2-astra", 8.0, 0.40, 40.0),
             ("openai/gpt-6.2-sol", 2.0, 0.10, 10.0),
             ("openai/gpt-6.1-sol", 2.0, 0.10, 10.0),
@@ -670,7 +672,7 @@ impl Pricing {
         if origin == PricingOrigin::None {
             origin = PricingOrigin::Builtin;
             pricing.meta = Some(PricingMeta {
-                updated_at: Some("2026-11-17".into()),
+                updated_at: Some("2026-12-11".into()),
             });
         }
         if !app_catalog.is_some_and(|p| p.file_name().is_some_and(|n| n == "cloud-pricing.json")) {
@@ -731,6 +733,7 @@ impl Pricing {
                     | "gpt-6-sol"
                     | "gpt-6-astra"
                     | "gpt-6-luna"
+                    | "gpt-6.3-astra"
                     | "gpt-6.2-astra"
                     | "gpt-6.2-sol"
                     | "gpt-6.1-sol"
@@ -3210,7 +3213,7 @@ mod tests {
         assert_eq!(pricing.origin.label(), "bundled-catalog");
         assert_eq!(
             pricing.meta.as_ref().unwrap().updated_at.as_deref(),
-            Some("2026-11-17")
+            Some("2026-12-11")
         );
         let counts = Counts {
             input_tokens: 200_000,
@@ -3219,6 +3222,7 @@ mod tests {
             reasoning_output_tokens: 10_000,
         };
         for (model, expected) in [
+            ("gpt-6.3-astra", 2.02),
             ("gpt-6.2-astra", 2.02),
             ("gpt-6.2-sol", 0.505),
             ("gpt-6.1-sol", 0.505),
@@ -3265,6 +3269,7 @@ mod tests {
             "gpt-6-astra",
             "gpt-6.1-sol",
             "gpt-6.1-terra",
+            "gpt-6.3-astra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
         ]
@@ -3306,9 +3311,9 @@ mod tests {
                 .any(|warning| warning == "missing_model_price"
                     || warning == "cost_context_unavailable"));
             let day = result.projects[0].daily.values().next().unwrap();
-            assert_eq!(day.metrics.total_tokens, 1_320_000);
-            assert!((day.metrics.estimated_cost_usd.unwrap() - 5.8875).abs() < 1e-10);
-            assert_eq!(day.models.len(), 6);
+            assert_eq!(day.metrics.total_tokens, 1_540_000);
+            assert!((day.metrics.estimated_cost_usd.unwrap() - 7.9075).abs() < 1e-10);
+            assert_eq!(day.models.len(), 7);
             assert!(day
                 .models
                 .iter()
@@ -3496,6 +3501,7 @@ mod tests {
         for (model, short_cost, long_cost) in [
             ("gpt-6.1-sol", 0.649, 1.198004),
             ("gpt-6.2-sol", 0.649, 1.198004),
+            ("gpt-6.3-astra", 2.596, 4.792016),
             ("gpt-6.2-astra", 2.596, 4.792016),
         ] {
             assert!(

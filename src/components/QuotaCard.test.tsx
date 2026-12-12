@@ -239,7 +239,6 @@ const preferences: WidgetPreferences = {
   hiddenProviders: [],
   locked: false,
       alwaysOnTop: true,
-      stayExpanded: false,
   pinnedProvider: null,
   autoRotateSeconds: 12,
   language: "en",
