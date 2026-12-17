@@ -716,7 +716,14 @@ impl Pricing {
         );
         // Only an exact per-event increment identifies the high-context tier.
         // Aggregated/missing context counts cannot safely be charged at base rate.
-        let context = last.filter(|v| v.valid() && *v == delta)?;
+        // Reasoning tokens are already included in output. Some clients omit
+        // that breakdown in the last event even when all billable counts agree.
+        let context = last.filter(|v| {
+            v.valid()
+                && v.input_tokens == delta.input_tokens
+                && v.cached_input_tokens == delta.cached_input_tokens
+                && v.output_tokens == delta.output_tokens
+        })?;
         // Apply this surcharge only to exact model families whose official
         // Standard pricing specifies it. A 400K context window alone does not
         // imply the 272K tier (for example GPT-5.2 and GPT-5.4 Mini).
@@ -3508,6 +3515,19 @@ mod tests {
                 (pricing.estimate(model, base, Some(base)).unwrap() - short_cost).abs() < 1e-10
             );
             assert!((pricing.estimate(model, long, Some(long)).unwrap() - long_cost).abs() < 1e-10);
+            let without_reasoning = Counts {
+                reasoning_output_tokens: 0,
+                ..long
+            };
+            assert_eq!(
+                pricing.estimate(model, long, Some(without_reasoning)),
+                pricing.estimate(model, long, Some(long))
+            );
+            let wrong_cache = Counts {
+                cached_input_tokens: 0,
+                ..long
+            };
+            assert!(pricing.estimate(model, long, Some(wrong_cache)).is_none());
             assert!(pricing.estimate(model, long, None).is_none());
             assert!(pricing.estimate(model, long, Some(base)).is_none());
         }

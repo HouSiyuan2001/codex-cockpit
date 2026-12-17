@@ -4,6 +4,10 @@
 mod linux_compat;
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--claude-statusline")) {
+        quota_float_lib::capture_claude_statusline();
+        return;
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--pet-activity-hook")) {
         if let Some(provider) = std::env::args().nth(2) {
             quota_float_lib::capture_task_pet_activity(&provider);

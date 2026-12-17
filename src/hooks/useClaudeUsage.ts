@@ -49,7 +49,13 @@ export function useClaudeQuota(enabled: boolean) {
     if (!enabled) return;
     refresh();
     const timer = window.setInterval(refresh, CLAUDE_REFRESH_MS);
-    return () => { ++sequence.current; window.clearInterval(timer); };
+    const reconnect = () => refresh(true);
+    window.addEventListener("online", reconnect);
+    return () => {
+      ++sequence.current;
+      window.clearInterval(timer);
+      window.removeEventListener("online", reconnect);
+    };
   }, [enabled, refresh]);
   return { quota, refresh };
 }

@@ -4,7 +4,7 @@ import { personalFeedbackView } from "../lib/personComfort";
 import { UI_FONT_OPTIONS, normalizeFontFamily } from "../lib/fonts";
 import { personalizeComfortCurve } from "../lib/comfortFeedback";
 import { useModalDialog } from "../lib/modalDialog";
-import { setControlCenterCalendarOpen } from "../lib/bridge";
+import { claudeStatusLineConfig, setControlCenterCalendarOpen } from "../lib/bridge";
 import type { DailyRecommendation } from "../lib/dynamicQuota";
 import type { CodexDailyUsage, ComfortCode, ComfortFeedbackRecord, DailyUsageSummary, Language, WidgetPreferences } from "../types";
 import { PersonComfortSection } from "./PersonComfortSection";
@@ -59,6 +59,7 @@ interface Props {
 }
 
 export function ControlCenter({ page: controlledPage, onPageChange, preferences, language, comfortFeedback = [], dailyUsage = [], dailyUsageHistory = [], dailyRecommendation = null, weeklyRemainingPercent = null, carryInPercent = 0, onComfortFeedback = () => undefined, comfortUsage = null, comfortPersonId = null, comfortUsageError = false, comfortSaving = false, comfortSaveError = null, onComfortPersonChange = () => undefined, onComfortSnapshotRefresh = () => undefined, onUsageGroupsChange = () => undefined, onCheckUpdate = () => undefined, updateContent, updateBusy = false, onClose, onRefresh, onOpenCodexResets = () => undefined, onDrag = () => undefined, onPreferences, onSliderInteraction = () => undefined, autostartEnabled, onAutostart }: Props) {
+  const [lineConfig, setLineConfig] = useState<string | null>(null);
   const dialogRef = useModalDialog<HTMLElement>(onClose);
   const selectedPersonCurve = useMemo(() => personalizeComfortCurve(
     comfortFeedback.filter(record => (record.personId ?? null) === comfortPersonId)
@@ -328,6 +329,17 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
                 updatePreferences({ claudeEnabled: false, cockpitMode: nextMode });
               }} /><i /></span>
             </label>
+            {preferences.claudeEnabled && (
+              <details onToggle={event => {
+                if (event.currentTarget.open) void claudeStatusLineConfig().then(setLineConfig).catch(() => setLineConfig(null));
+              }}>
+                <summary>{zh ? "Claude Code 状态栏备用读取" : "Claude Code status line fallback"}</summary>
+                <small>{zh
+                  ? "将下方的 statusLine 字段合并到 ~/.claude/settings.json，再重启 Claude Code。已有状态栏请勿覆盖。仅在本机缓存额度，移除此字段即可停用。"
+                  : "Merge the statusLine field into ~/.claude/settings.json and restart Claude Code. Keep any existing status line. Quota is cached locally. Remove this field to disable."}</small>
+                {lineConfig && <textarea aria-label="Claude statusLine JSON" readOnly rows={3} style={{ width: "100%" }} value={lineConfig} onFocus={event => event.currentTarget.select()} />}
+              </details>
+            )}
             <label className="minimal-toggle-row">
               <span><strong>Gemini</strong></span>
               <span className="switch"><input type="checkbox" aria-label="Gemini" checked={Boolean(preferences.geminiEnabled)} disabled={!providerFlags.codex && !providerFlags.claude} onChange={(event) => {

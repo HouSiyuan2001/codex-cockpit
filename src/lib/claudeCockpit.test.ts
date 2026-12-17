@@ -34,6 +34,15 @@ describe("cockpit mode", () => {
 });
 
 describe("Claude quota view", () => {
+  it("keeps the original timestamp and login action after the short window ends offline", () => {
+    const view = buildClaudeCockpitView(quota({ status: "stale", message: "Claude Code login expired." }), new Date("2026-11-10T15:00:00Z"));
+    expect(view.observedAt).toBe(now.toISOString());
+    expect(view.loginExpired).toBe(true);
+    expect(view.weeklyRemaining).toBe(42.8);
+    expect(view.fiveHourUsed).toBeNull();
+    expect(claudeQuotaMessage(view, "en")).toContain("expired");
+  });
+
   it("shows weekly remaining and 5-hour used from the official limits", () => {
     const view = buildClaudeCockpitView(quota(), now);
     expect(view.weeklyRemaining).toBe(42.8);

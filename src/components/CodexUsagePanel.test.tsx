@@ -398,6 +398,29 @@ describe("quiet Codex usage view", () => {
     fireEvent.click(screen.getByRole("button", { name: "切换为成本" }));
     expect(screen.getByRole("img", { name: "任务用量占比" }).parentElement).toHaveTextContent("$1.80");
   });
+  it("keeps known costs visible and names incomplete models in both views", async () => {
+    const data = createUsagePreview();
+    const day = Object.values(data.devices[0].daily)[0];
+    day.estimatedCostUsd = null;
+    Object.assign(day.models[1], { name: "gpt-6.3-astra", id: "gpt-6.3-astra", estimatedCostUsd: null });
+    vi.mocked(getTokeiUsage).mockResolvedValue(data);
+    const source = await getProjectUsage();
+    source.tasks = [{ ...source.tasks![0], daily: data.devices[0].daily }];
+    source.warnings = ["cost_context_unavailable"];
+    vi.mocked(getProjectUsage).mockResolvedValue(source);
+    const { container } = render(<CodexUsagePanel zh />);
+    await screen.findByText("Local task");
+    const total = container.querySelector(".usage-total");
+    expect(total).toHaveTextContent("已知成本 $2.40");
+    fireEvent.click(screen.getByRole("button", { name: "看成本" }));
+    for (const view of ["tasks", "models"]) {
+      fireEvent.change(screen.getByRole("combobox", { name: "查看方式" }), { target: { value: view } });
+      expect(total).not.toHaveTextContent("暂无估算");
+      expect(total?.querySelector(".usage-inline-status")).toHaveAttribute("title", expect.stringContaining("gpt-6.3-astra"));
+      expect(container.querySelector(".usage-donut")).toHaveTextContent("$2.40");
+    }
+  });
+
   it("ranks partial known costs and includes them in the known-cost donut", async () => {
     const source = await getProjectUsage();
     const seed = source.tasks![0];

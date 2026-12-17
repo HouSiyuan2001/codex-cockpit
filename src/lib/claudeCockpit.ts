@@ -19,6 +19,8 @@ function remaining(window: ClaudeQuotaWindow | null | undefined): number | null 
 export interface ClaudeCockpitView {
   quotaStatus: ClaudeQuota["status"];
   quotaMessage: string | null;
+  observedAt?: string | null;
+  loginExpired?: boolean;
   usingSharedQuota: boolean;
   plan: string | null;
   weeklyRemaining: number | null;
@@ -49,6 +51,8 @@ export function buildClaudeCockpitView(quota: ClaudeQuota | null, now = new Date
   return {
     quotaStatus: quota?.status ?? "loading",
     quotaMessage: quota?.message ?? null,
+    observedAt: source?.observedAt ?? null,
+    loginExpired: (quota?.status === "signed_out" || quota?.status === "stale") && Boolean(quota.message?.includes("login expired")),
     usingSharedQuota: fallback !== null,
     plan: fallback ? null : quota?.plan ?? null,
     weeklyRemaining,
@@ -64,7 +68,7 @@ export function buildClaudeCockpitView(quota: ClaudeQuota | null, now = new Date
 
 export function claudeQuotaMessage(view: ClaudeCockpitView, language: Language): string {
   if (view.quotaStatus === "loading") return language === "en" ? "Reading Claude quota" : "正在读取 Claude 额度";
-  if (view.quotaStatus === "signed_out") {
+  if (view.quotaStatus === "signed_out" || view.loginExpired) {
     return view.quotaMessage?.includes("expired")
       ? (language === "en" ? "Claude Code login expired" : "Claude Code 登录已过期")
       : (language === "en" ? "Claude Code login not found" : "未找到 Claude Code 登录");

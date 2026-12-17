@@ -54,7 +54,7 @@ pub struct ClaudeQuota {
 }
 
 impl ClaudeQuota {
-    fn failure(status: &'static str, message: &'static str) -> Self {
+    pub(crate) fn failure(status: &'static str, message: &'static str) -> Self {
         Self {
             status,
             five_hour: None,
@@ -72,7 +72,7 @@ impl ClaudeQuota {
         snapshot: crate::claude_quota_sync::Snapshot,
         now: DateTime<Utc>,
     ) -> Self {
-        if self.status != "unavailable" || snapshot.observed_at < now - chrono::Duration::hours(1) {
+        if self.status != "unavailable" || !snapshot.valid(now) {
             return self;
         }
         let keep_window = |window: &ClaudeQuotaWindow| match window.resets_at.as_deref() {
@@ -108,6 +108,7 @@ impl Credential {
 
 #[derive(Default)]
 struct QuotaState {
+    account: Option<String>,
     credential: Option<Credential>,
     last_good: Option<ClaudeQuota>,
     last_attempt: Option<(Instant, DateTime<Utc>)>,
@@ -593,10 +594,21 @@ impl QuotaState {
     }
 }
 
-pub async fn fetch(client: &reqwest::Client, manual: bool, refresh_message: bool) -> ClaudeQuota {
+pub async fn fetch(
+    client: &reqwest::Client,
+    manual: bool,
+    refresh_message: bool,
+    account: Option<String>,
+) -> ClaudeQuota {
     // All windows share a single read, including when a poll and the reset timer coincide.
     let mut guard = STATE.lock().await;
     let state = guard.get_or_insert_with(QuotaState::default);
+    if state.account != account {
+        *state = QuotaState {
+            account,
+            ..Default::default()
+        };
+    }
     if let Some(fixture_path) = std::env::var_os("CODEX_COCKPIT_CLAUDE_FIXTURE")
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty())
@@ -661,7 +673,7 @@ pub async fn fetch(client: &reqwest::Client, manual: bool, refresh_message: bool
     state.finish_attempt(outcome)
 }
 
-const CLAUDE_LOGIN_EXPIRED: (&str, &str) = (
+pub(crate) const CLAUDE_LOGIN_EXPIRED: (&str, &str) = (
     "signed_out",
     "Claude Code login expired. Open Claude Code to refresh it.",
 );
@@ -912,7 +924,7 @@ mod tests {
             unavailable
                 .with_recent_snapshot(snapshot.clone(), now + chrono::Duration::hours(1))
                 .status,
-            "unavailable"
+            "stale"
         );
         assert_eq!(
             ClaudeQuota::failure("signed_out", "expired")

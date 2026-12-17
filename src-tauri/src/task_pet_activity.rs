@@ -116,19 +116,59 @@ fn open_hook_db(path: &Path) -> Option<Connection> {
     Some(db)
 }
 
+// Antigravity CLI holds an exclusive presence lock for the lifetime of its
+// session. A timed-out print job may exit without delivering a Stop hook.
+// Missing or inaccessible locks (including IDE sessions) give no evidence.
+fn cli_session_ended(directory: &Path, session: &str) -> bool {
+    if session.is_empty()
+        || !session
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return false;
+    }
+    let Ok(file) = File::open(directory.join(format!("{session}.lock"))) else {
+        return false;
+    };
+    file.try_lock_shared().is_ok()
+}
+
 fn hook_activity(db: &Connection, provider: &str, now: i64) -> Option<Activity> {
-    db.query_row(
-        "SELECT COUNT(CASE WHEN active AND updated_at >= ?2 THEN 1 END), MAX(completed_at), COUNT(*)
-         FROM activity WHERE provider = ?1",
-        params![provider, now - ACTIVE_MS],
-        |row| {
-            let observed = row.get::<_, u32>(2)? > 0;
-            Ok(Activity {
-                running: observed.then_some(row.get(0)?),
-                completed_at: row.get(1)?,
-            })
-        },
-    ).ok()
+    let presence = if provider == "gemini" {
+        dirs::home_dir().map(|home| home.join(".gemini/antigravity-cli/presence"))
+    } else {
+        None
+    };
+    hook_activity_with_presence(db, provider, now, presence.as_deref())
+}
+
+fn hook_activity_with_presence(
+    db: &Connection,
+    provider: &str,
+    now: i64,
+    presence: Option<&Path>,
+) -> Option<Activity> {
+    let mut query = db
+        .prepare(
+            "SELECT session, active, updated_at, completed_at FROM activity WHERE provider = ?1",
+        )
+        .ok()?;
+    let mut rows = query.query([provider]).ok()?;
+    let mut result = Activity::default();
+    while let Some(row) = rows.next().ok()? {
+        let count = result.running.get_or_insert(0);
+        result.completed_at = result.completed_at.max(row.get(3).ok()?);
+        let updated: i64 = row.get(2).ok()?;
+        if !row.get::<_, bool>(1).ok()? || updated < now - ACTIVE_MS {
+            continue;
+        }
+        let session: String = row.get(0).ok()?;
+        if now - updated >= 10_000 && presence.is_some_and(|dir| cli_session_ended(dir, &session)) {
+            continue;
+        }
+        *count += 1;
+    }
+    Some(result)
 }
 
 pub(crate) fn capture_hook(provider: &str) {
@@ -518,6 +558,29 @@ mod tests {
         assert_eq!(cached.next_offset, metadata.len());
         drop(file);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn gemini_timeout_drops_only_the_released_cli_session() {
+        let dir = std::env::temp_dir().join(format!("cockpit-presence-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("events.sqlite");
+        let lock = File::create(dir.join("cli.lock")).unwrap();
+        lock.lock().unwrap();
+        for session in ["cli", "ide"] {
+            update_hook_activity(&path, "gemini", session, Status::Running, 0).unwrap();
+        }
+        let db = open_hook_db(&path).unwrap();
+        let activity = |now| hook_activity_with_presence(&db, "gemini", now, Some(&dir)).unwrap();
+        assert_eq!(activity(15_000).running, Some(2));
+        drop(lock);
+        assert_eq!(activity(9_999).running, Some(2));
+        assert_eq!(activity(15_000).running, Some(1));
+        assert_eq!(activity(15_000).completed_at, None);
+        drop(db);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(dir.join("cli.lock")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

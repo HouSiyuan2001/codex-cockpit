@@ -304,6 +304,12 @@ export async function fetchSharedClaudeQuota(): Promise<SharedClaudeQuota[]> {
   return invoke<SharedClaudeQuota[]>("get_shared_claude_quota");
 }
 
+export async function claudeStatusLineConfig(): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("claude_statusline_config");
+}
+
 export async function loginClaudeCode(): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke("login_claude_code");

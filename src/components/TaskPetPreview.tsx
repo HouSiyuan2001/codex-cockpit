@@ -30,11 +30,10 @@ export function TaskPetPreview({ english, enabled, simulate, activity }: {
         const activeWindows = simulate
           ? (selection[id] ?? initialState) === "running" ? windowCount : 0
           : activity[id]?.running ?? null;
-        let state: PetState = "unknown";
+        let state: PetState = "sleeping";
         if (simulate) state = selection[id] ?? initialState;
         else if (activeWindows !== null && activity[id]?.celebrate) state = "complete";
-        else if (activeWindows === 0) state = "sleeping";
-        else if (activeWindows !== null) state = "running";
+        else if (activeWindows !== null && activeWindows > 0) state = "running";
         const statusLabel = labels[english ? "en" : "zh"][state];
         const countLabel = activeWindows ? (english ? ` · ${activeWindows} active ${activeWindows === 1 ? "window" : "windows"}` : ` · ${activeWindows} 个窗口`) : "";
         const description = `${name} · ${statusLabel}${countLabel}`;

@@ -7,7 +7,7 @@ import { TaskPetPreview } from "./TaskPetPreview";
 
 afterEach(cleanup);
 
-it("keeps unknown local activity static while rendering known working and sleeping states", () => {
+it("shows unknown activity as sleeping and preserves active window counts", () => {
   render(<TaskPetPreview
     english={false}
     enabled={{ codex: true, claude: true, gemini: true }}
@@ -18,9 +18,10 @@ it("keeps unknown local activity static while rendering known working and sleepi
       gemini: { running: 2, completedAt: null, celebrate: false },
     }}
   />);
-  const claude = screen.getByRole("img", { name: "Claude Code · 状态未知" });
-  expect(claude).toHaveAttribute("data-state", "unknown");
-  expect(claude.querySelector(".task-pet-count, .task-pet-sleep, .task-pet-spark")).toBeNull();
+  const claude = screen.getByRole("img", { name: "Claude Code · 睡觉中" });
+  expect(claude).toHaveAttribute("data-state", "sleeping");
+  expect(within(claude).getByText("z")).toBeVisible();
+  expect(claude.querySelector(".task-pet-count, .task-pet-spark")).toBeNull();
   expect(screen.getByRole("img", { name: "Codex · 睡觉中" })).toHaveAttribute("data-state", "sleeping");
   const gemini = screen.getByRole("img", { name: "Gemini · 运行中 · 2 个窗口" });
   expect(gemini).toHaveAttribute("data-state", "running");

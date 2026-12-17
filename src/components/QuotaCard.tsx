@@ -430,6 +430,13 @@ export function GeminiQuotaCard({ view, language, now, weeklyPersonCosts, onRefr
   );
 }
 
+function claudePendingBadge(view: ClaudeCockpitView, language: Language) {
+  const label = language === "en" ? "STALE" : "待更新";
+  if (!view.observedAt || !Number.isFinite(Date.parse(view.observedAt))) return label;
+  const lastRead = language === "en" ? "Last read" : "上次读取";
+  return <span title={lastRead + " " + formatDateTime(view.observedAt, language)}>{label}</span>;
+}
+
 export function ClaudeQuotaCards({ view, language, now, connection, weeklyCosts }: {
   view: ClaudeCockpitView;
   language: Language;
@@ -444,7 +451,7 @@ export function ClaudeQuotaCards({ view, language, now, connection, weeklyCosts 
   const badge = (value: number | null) => {
     if (value === null) return "—";
     if (view.usingSharedQuota) return english ? "SYNC" : "同步";
-    return view.quotaStatus === "ok" ? undefined : english ? "STALE" : "待更新";
+    return view.quotaStatus === "ok" ? undefined : claudePendingBadge(view, language);
   };
   return (
     <div className="codex-focus-ring-grid">
@@ -1041,12 +1048,12 @@ export const QuotaCard = memo(function QuotaCard({
     const showClaudeRings = claudeView !== null &&
       (claudeDisconnected || claudeView.weeklyRemaining !== null || claudeView.weeklyResetsAt !== null ||
         claudeView.fiveHourUsed !== null || claudeView.fiveHourAwaitingRefresh);
-    const pendingBadge = language === "en" ? "STALE" : "待更新";
+    const pendingBadge = claudeView ? claudePendingBadge(claudeView, language) : "—";
     const english = language === "en";
-    const claudeConnection = claudeView && (claudeDisconnected || claudeView.usingSharedQuota) ? (
+    const claudeConnection = claudeView && (claudeDisconnected || claudeView.loginExpired || claudeView.usingSharedQuota) ? (
       <ClaudeConnectionIndicator language={language} message={claudeQuotaMessage(claudeView, language)}
         shared={claudeShared} login={claudeLogin}
-        onLogin={claudeView.quotaStatus === "signed_out" ? onClaudeLogin : undefined} />
+        onLogin={claudeView.quotaStatus === "signed_out" || claudeView.loginExpired ? onClaudeLogin : undefined} />
     ) : null;
     const claudeQuotaBadge = claudeConnection ?? (claudeView?.fiveHourAwaitingRefresh ? pendingBadge
       : claudeView?.quotaStatus === "ok" ? undefined : showClaudeRings ? pendingBadge : "—");

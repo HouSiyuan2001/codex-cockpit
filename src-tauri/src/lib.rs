@@ -6,6 +6,8 @@ mod capsule_glass;
 mod claude_quota;
 mod claude_quota_sync;
 mod claude_resets;
+mod claude_statusline;
+pub use claude_statusline::capture as capture_claude_statusline;
 mod claude_usage;
 mod cloud_sync;
 mod codex;
@@ -908,13 +910,29 @@ async fn get_claude_quota(
     let refresh_message = state.preferences.lock().is_ok_and(|preferences| {
         preferences.claude_enabled && preferences.auto_refresh_five_hour_quota
     });
-    let quota = claude_quota::fetch(&state.client, manual.unwrap_or(false), refresh_message).await;
+    let account = claude_statusline::account();
+    let quota = claude_quota::fetch(
+        &state.client,
+        manual.unwrap_or(false),
+        refresh_message,
+        account.clone(),
+    )
+    .await;
+    if account != claude_statusline::account() {
+        return Ok(claude_quota::ClaudeQuota::failure(
+            "signed_out",
+            "Claude account changed.",
+        ));
+    }
     if let Ok(data) = app_config_dir(&app) {
         let _ = claude_quota_sync::remember(&data, &quota);
-        if quota.status == "unavailable" {
-            if let Some(snapshot) = claude_quota_sync::latest(&data) {
-                return Ok(quota.with_recent_snapshot(snapshot, chrono::Utc::now()));
-            }
+        if let Some(id) = account {
+            return Ok(claude_statusline::resolve(
+                &data,
+                &id,
+                quota,
+                chrono::Utc::now(),
+            ));
         }
     }
     Ok(quota)
@@ -4106,6 +4124,7 @@ pub fn run() {
             get_claude_usage,
             get_claude_quota,
             login_claude_code,
+            claude_statusline::claude_statusline_config,
             get_claude_reset_forecast,
             get_gemini_quota,
             sign_in_to_antigravity,

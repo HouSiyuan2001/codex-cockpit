@@ -191,7 +191,19 @@ export function CodexUsagePanel({ zh, initialUsage = null, onOpenSettings = () =
   const chartTotal = mergedSummary ? metricValue(mergedSummary, metric) : null;
   const denominator = Math.max(chartTotal ?? 0, metric === "cost" ? summary?.knownCostUsd ?? 0 : 0, knownTotal);
   const unknownCost = metric === "cost" && (chartTotal === null || rows.some(row => row.estimatedCostUsd === null || row.costIncomplete));
-  const totalCostUnavailable = metric === "cost" && Boolean(mergedSummary?.hasData) && chartTotal === null;
+  // Match the donut's scope even when switching back to the token view.
+  const rowCost = rows.reduce((sum, row) => sum + (row.estimatedCostUsd ?? 0), 0);
+  const partialAmount = Math.max(rowCost, view === "tasks" || localUsage.length ? 0 : summary?.knownCostUsd ?? 0);
+  const hasPartialCost = mergedSummary?.estimatedCostUsd == null && partialAmount > 0;
+  const displayedCost = mergedSummary?.estimatedCostUsd ?? (hasPartialCost ? partialAmount : null);
+  const costTitle = hasPartialCost ? (zh ? "已知成本" : "Known cost") : (zh ? "估算成本" : "Estimated cost");
+  const totalCostUnavailable = metric === "cost" && Boolean(mergedSummary?.hasData) && displayedCost === null;
+  const incompleteModels = summary?.models
+    .filter(model => model.totalTokens > 0 && (model.estimatedCostUsd === null || model.costIncomplete))
+    .map(model => model.name) ?? [];
+  const modelNote = incompleteModels.length
+    ? (zh ? "以下模型有部分或全部用量未计价：" : "Models with unpriced usage: ") + incompleteModels.join(zh ? "、" : ", ")
+    : undefined;
   const summaryOnly = Boolean(dateRange || summary?.rangeDeviceIds.length || localUsage.length);
   const donut = view === "tasks" || (view === "models" || view === "users") && (period === "today" || view === "users" || summaryOnly);
   const toggleMetric = () => setMetric(current => current === "tokens" ? "cost" : "tokens");
@@ -241,7 +253,25 @@ export function CodexUsagePanel({ zh, initialUsage = null, onOpenSettings = () =
       : <CustomTaskStatistics key={[global ? "global" : groupId, period, dateRange?.start, dateRange?.end, view, metric].join("|")} rows={taskUsage?.rows ?? []} zh={zh} loading={!projects && !projectError} error={projectError} partial={projects?.status === "partial" || projects?.peerTasks?.some(peer => peer.partial)} periodLabel={dateRange ? rangeLabel(dateRange) : periodLabel(period, zh)} />}
 
     {view === "tasks" && !projects && !projectError ? <p className="usage-note" role="status">{zh ? "正在读取任务统计…" : "Loading task statistics…"}</p> : !group && !global ? <p className="usage-empty">{zh ? "选择一名组员，或到设置中分配设备。" : "Choose a member, or assign devices in settings."}</p> : <>
-        <div className="usage-total">{!donut && <><span>{metric === "tokens" ? (zh ? "Token 用量" : "Token usage") : (zh ? "估算成本" : "Estimated cost")}</span><strong aria-label={totalCostUnavailable ? costLabel(null, zh) : undefined}>{mergedSummary?.hasData ? totalCostUnavailable ? "—" : metric === "cost" ? costLabel(chartTotal, zh) : formatTokens(mergedSummary.totalTokens, zh) : "—"}</strong></>}<small>{metric === "tokens" ? `${zh ? "估算成本" : "Estimated cost"} ${costLabel(mergedSummary?.estimatedCostUsd ?? null, zh)}` : `${totalCostUnavailable ? `${costLabel(null, zh)} · ` : ""}${(mergedSummary?.hasData ? formatTokens(mergedSummary.totalTokens, zh) : "—")} Tokens`}</small><button type="button" className="usage-text-button" onClick={toggleMetric}>{metric === "tokens" ? (zh ? "看成本" : "Costs") : (zh ? "看 Token" : "Tokens")}</button>{(view === "tasks" || view === "models") && <small className="usage-inline-status">{[projects?.warnings.includes("scan_limit") ? (zh ? "补扫中" : "Scanning") : null, metric === "cost" && taskCostIncomplete ? (zh ? "成本不全" : "Partial cost") : null, taskReconciliation?.mismatch ? (zh ? "待对账" : "Ledger mismatch") : null].filter(Boolean).join(" · ")}</small>}</div>
+        <div className="usage-total">
+          {!donut && <>
+            <span>{metric === "tokens" ? (zh ? "Token 用量" : "Token usage") : costTitle}</span>
+            <strong aria-label={totalCostUnavailable ? costLabel(null, zh) : undefined}>
+              {mergedSummary?.hasData && !totalCostUnavailable
+                ? metric === "cost" ? costLabel(displayedCost, zh) : formatTokens(mergedSummary.totalTokens, zh)
+                : "—"}
+            </strong>
+          </>}
+          <small>{metric === "tokens"
+            ? `${costTitle} ${costLabel(displayedCost, zh)}`
+            : `${totalCostUnavailable ? `${costLabel(null, zh)} · ` : ""}${mergedSummary?.hasData ? formatTokens(mergedSummary.totalTokens, zh) : "—"} Tokens`}</small>
+          <button type="button" className="usage-text-button" onClick={toggleMetric}>{metric === "tokens" ? (zh ? "看成本" : "Costs") : (zh ? "看 Token" : "Tokens")}</button>
+          {(view === "tasks" || view === "models") && <small className="usage-inline-status" title={modelNote}>{[
+            projects?.warnings.includes("scan_limit") ? (zh ? "补扫中" : "Scanning") : null,
+            metric === "cost" && (taskCostIncomplete || hasPartialCost) ? (zh ? "成本不全" : "Partial cost") : null,
+            taskReconciliation?.mismatch ? (zh ? "待对账" : "Ledger mismatch") : null,
+          ].filter(Boolean).join(" · ")}</small>}
+        </div>
         <div className={donut ? `usage-model-today${view === "tasks" ? " usage-task-today" : ""}` : undefined}>
         {view === "tasks" && (mergedSummary?.hasData || rows.length > 0) && <UsageChart rows={rows} total={chartTotal} knownTotal={knownTotal} period={period} devices={[]} ids={[]} zh={zh} metric={metric} onToggle={toggleMetric} tasks colors={taskColors} />}
         {(view === "models" || view === "users") && mergedSummary?.hasData && <UsageChart rows={rows} total={chartTotal} knownTotal={metric === "cost" ? (localUsage.length ? knownTotal : summary?.knownCostUsd) : undefined} period={period} devices={summary?.devices ?? []} ids={colorIds} zh={zh} metric={metric} onToggle={toggleMetric} users={view === "users"} summaryOnly={summaryOnly} colors={modelColors} />}
@@ -260,6 +290,7 @@ export function CodexUsagePanel({ zh, initialUsage = null, onOpenSettings = () =
     <footer className="usage-footer"><span>{!isTauri() ? (zh ? "示例数据" : "Sample data") : latest ? `${zh ? "数据更新" : "Data updated"} ${new Date(latest).toLocaleTimeString(zh ? "zh-CN" : "en-US", { hour: "2-digit", minute: "2-digit" })}` : !summary ? (zh ? "尚未选择分组" : "No group selected") : (zh ? "尚无用量记录" : "No usage records yet")}</span>
         <details className="usage-explanation"><summary>{zh ? "统计说明" : "Usage details"}</summary><div>
         <p>{zh ? "模型与任务视图来自同一份明细快照；补扫期间均显示已扫描部分。缺少任务明细的日汇总列为未归属任务，旧范围汇总仅用于日期边界完全匹配的查询。跨设备统计统一使用中国时区（Asia/Shanghai）。Token 与金额按自然日，额度计划按凌晨 4 点换日。旧版设备需升级并完整重扫；尚未校准的旧缓存保留为部分数据。" : "Model and task views share one detail snapshot, including scan prefixes. Summary-only devices are explicitly unattributed; legacy ranges require exact date bounds. Cross-device statistics use China time (Asia/Shanghai). Token and cost days start at midnight; quota-plan days start at 04:00. Older devices need an update and full rescan; pending legacy caches remain partial."}</p>
+        {modelNote && <p className="usage-note">{modelNote}</p>}
         {unknownCost && <p className="usage-note">{zh ? "成本不完整 · 占比仅计已知金额" : "Incomplete costs · Shares use known amounts only"}</p>}
         {projects?.pricingSource === "bundled-catalog" && <p>{zh ? "使用 App 自带的参考价格，不需要云同步或旧配置。按标准 API 文本价格估算，不是订阅扣费。" : "Using the app's built-in reference prices, without cloud sync or legacy setup. Standard API-equivalent text estimates, not subscription charges."}{projects.pricingUpdatedAt ? ` ${zh ? "价格核对日期" : "Prices checked"}: ${projects.pricingUpdatedAt}` : ""}</p>}
         {projects?.warnings.includes("missing_model_price") && <p className="usage-note">{zh ? "部分模型没有可确认的价格：Token 已记录，未知金额不按 $0 计算。" : "Some models have no verified price: tokens are recorded, and unknown costs are not counted as $0."}</p>}
