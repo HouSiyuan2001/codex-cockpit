@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.6 - 2026-12-16
+
+- Fix Astra API cost estimates when Codex omits the per-event reasoning token breakdown. Explain which models contributed unpriced usage and display the known subtotal.
+- Stop counting exited Antigravity CLI sessions as active. Let task pets sleep when activity is unknown.
+- Keep a recent, account-scoped Claude quota snapshot during temporary outages, and add optional support for Claude Code status line quota data.
+- Refresh the Chinese and English READMEs.
+- Update Vite and semver to patched versions.
+
 ## 1.1.5 - 2026-12-11
 
 - Add GPT-6.3 Astra to the bundled Standard API cost estimates, including long-context rates.
