@@ -419,8 +419,16 @@ pub(crate) fn app_config_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
     app.path().app_config_dir()
 }
 
+pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("QuotaFloat/0.1")
+}
+
 struct AppState {
     client: reqwest::Client,
+    claude_network: Result<claude_quota::ClaudeNetwork, &'static str>,
     preferences: Mutex<WidgetPreferences>,
     preferences_path: PathBuf,
     runtime_state_path: PathBuf,
@@ -911,13 +919,18 @@ async fn get_claude_quota(
         preferences.claude_enabled && preferences.auto_refresh_five_hour_quota
     });
     let account = claude_statusline::account();
-    let quota = claude_quota::fetch(
-        &state.client,
-        manual.unwrap_or(false),
-        refresh_message,
-        account.clone(),
-    )
-    .await;
+    let quota = match &state.claude_network {
+        Ok(network) => {
+            claude_quota::fetch(
+                network,
+                manual.unwrap_or(false),
+                refresh_message,
+                account.clone(),
+            )
+            .await
+        }
+        Err(message) => claude_quota::ClaudeQuota::failure("unavailable", message),
+    };
     if account != claude_statusline::account() {
         return Ok(claude_quota::ClaudeQuota::failure(
             "signed_out",
@@ -939,8 +952,12 @@ async fn get_claude_quota(
 }
 
 #[tauri::command]
-async fn login_claude_code() -> Result<(), String> {
-    claude_quota::login().await.map_err(str::to_owned)
+async fn login_claude_code(state: State<'_, AppState>) -> Result<(), String> {
+    let network = state
+        .claude_network
+        .as_ref()
+        .map_err(|message| (*message).to_owned())?;
+    claude_quota::login(network).await.map_err(str::to_owned)
 }
 
 #[tauri::command]
@@ -3959,14 +3976,13 @@ pub fn run() {
             let preferences_path = data_dir.join("preferences.json");
             let runtime_state_path = data_dir.join("runtime-state.json");
             let preferences = load_preferences(&preferences_path);
-            let client = reqwest::Client::builder()
-                .timeout(Duration::from_secs(12))
-                .redirect(reqwest::redirect::Policy::none())
-                .user_agent("QuotaFloat/0.1")
+            let client = http_client_builder()
                 .build()
                 .expect("static HTTP client configuration must be valid");
+            let claude_network = claude_quota::ClaudeNetwork::load(&data_dir, &client);
             app.manage(AppState {
                 client,
+                claude_network,
                 preferences: Mutex::new(preferences.clone()),
                 preferences_path,
                 runtime_state_path,

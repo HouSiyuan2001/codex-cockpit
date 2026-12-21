@@ -3263,6 +3263,50 @@ textarea {
 }
 .minimal-appearance-options svg { width: 14px; height: 14px; }
 .minimal-toggle-list { display: grid; gap: 8px; }
+/* Optional Claude network onboarding, directly below the provider switch. */
+.claude-network-guide {
+  border: 1px solid color-mix(in srgb, #e99c4b 32%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, #e99c4b 8%, transparent);
+  padding: 7px 9px;
+  color: var(--glass-ink);
+  font-size: calc(8px * var(--ui-font-scale, 1));
+}
+.claude-network-guide-heading {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 680;
+  text-align: left;
+  cursor: pointer;
+}
+.claude-network-guide svg { width: 1.1em; height: 1.1em; flex: none; }
+.claude-network-guide-heading svg:nth-child(2) { color: #e99c4b; }
+.claude-network-guide-content { display: grid; gap: 6px; margin-top: 6px; }
+.claude-network-guide-content p { margin: 0; color: var(--glass-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.claude-network-guide-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.claude-network-guide-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 6px;
+  color: inherit;
+  background: color-mix(in srgb, #e99c4b 10%, transparent);
+  font: inherit;
+  cursor: pointer;
+}
+.claude-network-guide-actions button:hover { background: color-mix(in srgb, #e99c4b 20%, transparent); }
+.claude-network-guide-content textarea { width: 100%; min-width: 0; color: inherit; background: transparent; font: inherit; }
+
+
 .minimal-toggle-row {
   min-height: 48px;
   display: grid;

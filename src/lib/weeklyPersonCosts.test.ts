@@ -39,7 +39,7 @@ function report(deviceId: string, claude: ClaudeDailyUsage[], gemini: ClaudeDail
 }
 
 describe("weekly quota member costs", () => {
-  it("builds Codex shares from the latest device ledgers even without Claude or Gemini reports", () => {
+  it("keeps a member who used Codex yesterday but not today in the weekly shares", () => {
     const priced = (estimatedCostUsd: number | null, knownModels: number[] = []): DailyModelUsage => ({
       inputTokens: 100, cachedInputTokens: 0, outputTokens: 50, reasoningTokens: 0, totalTokens: 150,
       estimatedCostUsd, models: knownModels.map(cost => ({
@@ -54,7 +54,7 @@ describe("weekly quota member costs", () => {
       device("mac-a", { "2026-12-09": priced(90) }, "2026-12-09T00:00:00Z"),
       device("mac-a", { "2026-12-07": priced(200), "2026-12-08": priced(1), "2026-12-10": priced(200) }),
       device("pc-a", { "2026-12-09": priced(null, [2]) }),
-      device("mac-b", { "2026-12-09": priced(1) }),
+      device("mac-b", { "2026-12-08": priced(1) }, "2026-12-08T15:00:00Z"),
     ] };
     const result = buildWeeklyPersonCosts(data, [], { codex: "2026-12-15T12:00:00+08:00" }, now);
     expect(result.codex?.partial).toBe(true);

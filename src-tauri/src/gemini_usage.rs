@@ -18,7 +18,7 @@ const MAX_TOKENS_PER_STEP: u64 = 100_000_000;
 
 // Gemini Developer API Standard text rates in USD per million tokens.
 // https://aistudio.google.com/docs/pricing
-const PRICE_TABLE_CHECKED_AT: &str = "2026-11-30";
+const PRICE_TABLE_CHECKED_AT: &str = "2026-12-20";
 
 // Also covers retired models so their local history remains priced.
 const CLAUDE_MODELS: &[&str] = &[
@@ -50,6 +50,13 @@ const fn price(input: f64, cache_read: f64, output: f64) -> ClaudePrice {
 }
 
 const MODELS: &[ModelPricing] = &[
+    ModelPricing {
+        id: "gemini-helium",
+        name: "Gemini Helium",
+        standard: price(1.50, 0.075, 7.50),
+        launch: None,
+        long_prompt: None,
+    },
     ModelPricing {
         id: "gemini-4-carbon",
         name: "Gemini 4 Carbon",
@@ -150,7 +157,7 @@ fn claude_rates(id: &str) -> Option<(&'static str, ClaudePrice)> {
 
 fn model_usage(entry: &UsageEntry) -> (String, String, Option<f64>) {
     let id = match entry.model.rsplit_once('-') {
-        Some((base, "low" | "medium" | "high" | "xhigh" | "thinking")) => base,
+        Some((base, "minimal" | "low" | "medium" | "high" | "xhigh" | "thinking")) => base,
         _ => entry.model.as_str(),
     };
     let id = match id {
@@ -387,6 +394,27 @@ mod tests {
                 0,
                 "claude-sonnet-4-6",
                 0.315,
+            ),
+            (
+                "gemini-helium",
+                "2026-12-18",
+                100_000,
+                "gemini-helium",
+                0.165,
+            ),
+            (
+                "gemini-helium-minimal",
+                "2026-12-20",
+                0,
+                "gemini-helium",
+                0.1575,
+            ),
+            (
+                "gemini-helium-xhigh",
+                "2026-12-20",
+                100_000,
+                "gemini-helium",
+                0.165,
             ),
             (
                 "gemini-4-hydrogen-tiered-high",

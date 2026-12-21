@@ -459,7 +459,7 @@ describe("Gemini floating capsules", () => {
   });
 });
 
-it("reuses the daily ring allocation as a segmented bar in the AI Codex card", () => {
+it("shows only the personal daily usage bar in the AI Codex card", () => {
   vi.useFakeTimers();
   vi.setSystemTime(now);
   try {
@@ -474,17 +474,13 @@ it("reuses the daily ring allocation as a segmented bar in the AI Codex card", (
       snapshot={codex} snapshots={[codex]} preferences={preferences} now={now}
       claudeView={buildClaudeCockpitView(claudeQuota, now)}
       codexDailyUsage={{ localDate: "2026-11-26", observedUsedPercent: 10, coverage: "complete", sampleCount: 1, firstObservedAt: codex.updatedAt, lastObservedAt: codex.updatedAt, source: "codex-session-rate-limits" }}
-      dailyPersonCosts={{ partial: false, people: [
-        { id: "alex", name: "成员甲", cost: 30, share: .3, color: "#d37898", unassigned: false },
-        { id: "blair", name: "成员乙", cost: 70, share: .7, color: "#648cca", unassigned: false },
-      ] }}
+      personalDailyRatio={15}
       onCockpitModeChange={noop} onSelectProvider={noop} onLock={noop} onLanguage={noop}
       onDrag={noop} onHover={noop} consumingProviders={new Set()}
     />);
     const card = screen.getByRole("group", { name: /Codex 74%/ });
-    expect(within(card).getByText("50%")).toBeInTheDocument();
     expect(within(card).getByText("15%")).toBeInTheDocument();
-    expect(within(card).getByText("35%")).toBeInTheDocument();
+    expect(within(card).queryByText("35%")).not.toBeInTheDocument();
     expect(card.querySelector(".person-cost-bar-track > span")).toHaveStyle({ width: "15%" });
     expect(container.querySelector(".codex-ring-card--claude .person-cost-bar")).toBeNull();
   } finally {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_WIDGET_PREFERENCES } from "../lib/preferences";
 import type { WidgetPreferences } from "../types";
@@ -230,6 +230,43 @@ it("keeps the heatmap basis, marker, and curve on the selected person's fitted k
   expect(legend()).toBe("0.0%25.0%");
   expect(badge()).toBe("25.0%");
   expect(basis()).toBe("Charlie · Default basis k 25.0% · no usable feedback");
+});
+
+it.each(["zh-CN", "en"] as const)("opens optional Claude networking guidance on enable and copies a generic prompt in %s", async (language) => {
+  const zh = language === "zh-CN";
+  const preferences = { ...DEFAULT_WIDGET_PREFERENCES, claudeEnabled: false };
+  const onPreferences = vi.fn();
+  const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+  const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+  try {
+    const props = { preferences, page: "settings" as const, language, onClose: vi.fn(), onRefresh: vi.fn(), onPreferences, autostartEnabled: false, onAutostart: vi.fn() };
+    const view = render(<ControlCenter {...props} />);
+    const title = zh ? "Claude 网络配置" : "Claude network setup";
+    expect(screen.queryByRole("button", { name: title })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Claude" }));
+    expect(onPreferences).toHaveBeenCalledWith({ ...preferences, claudeEnabled: true });
+    view.rerender(<ControlCenter {...props} preferences={{ ...preferences, claudeEnabled: true }} />);
+    expect(screen.getByRole("button", { name: title })).toHaveAttribute("aria-expanded", "true");
+    const copy = screen.getByRole("button", { name: zh ? "复制给 Agent" : "Copy for Agent" });
+    fireEvent.click(copy);
+    await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledOnce());
+    expect(clipboard.writeText.mock.calls[0][0]).toContain("claude-proxy.json");
+    expect(clipboard.writeText.mock.calls[0][0]).toContain("127.0.0.1");
+    expect(await screen.findByText(zh ? "已复制" : "Copied")).toBeInTheDocument();
+    clipboard.writeText.mockRejectedValueOnce(new Error("denied"));
+    fireEvent.click(copy);
+    expect(await screen.findByRole("textbox", { name: zh ? "Agent 配置提示词" : "Agent setup prompt" })).toHaveValue(clipboard.writeText.mock.calls[0][0]);
+    fireEvent.click(screen.getByRole("button", { name: title }));
+    expect(screen.getByRole("button", { name: title })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: zh ? "复制给 Agent" : "Copy for Agent" })).not.toBeInTheDocument();
+    view.unmount();
+    render(<ControlCenter {...props} preferences={{ ...preferences, claudeEnabled: true }} />);
+    expect(screen.getByRole("button", { name: title })).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    if (previousClipboard) Object.defineProperty(navigator, "clipboard", previousClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
 });
 
 afterEach(() => { cleanup(); window.localStorage.clear(); delete document.documentElement.dataset.platform; vi.useRealTimers(); vi.restoreAllMocks(); });

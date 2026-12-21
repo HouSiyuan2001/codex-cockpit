@@ -30,6 +30,72 @@ static CLAUDE_AUTH_RUNNING: std::sync::atomic::AtomicBool =
 #[cfg(target_os = "macos")]
 const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
 
+/// Local-only override for a previously configured loopback HTTP proxy.
+pub(crate) struct ClaudeNetwork {
+    client: reqwest::Client,
+    proxy: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalProxy {
+    port: std::num::NonZeroU16,
+}
+
+const PROXY_CONFIG_ERROR: &str = "Claude local proxy configuration is invalid.";
+
+impl ClaudeNetwork {
+    pub(crate) fn load(
+        data_dir: &Path,
+        default_client: &reqwest::Client,
+    ) -> Result<Self, &'static str> {
+        let path = data_dir.join("claude-proxy.json");
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self {
+                    client: default_client.clone(),
+                    proxy: None,
+                });
+            }
+            Err(_) => return Err(PROXY_CONFIG_ERROR),
+        };
+        let mut raw = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(file, 257), &mut raw)
+            .map_err(|_| PROXY_CONFIG_ERROR)?;
+        if raw.len() > 256 {
+            return Err(PROXY_CONFIG_ERROR);
+        }
+        let config: LocalProxy = serde_json::from_slice(&raw).map_err(|_| PROXY_CONFIG_ERROR)?;
+        let proxy = format!("http://127.0.0.1:{}", config.port);
+        // An explicitly selected proxy must never fall back to the system route.
+        let client = crate::http_client_builder()
+            .proxy(reqwest::Proxy::all(proxy.as_str()).map_err(|_| PROXY_CONFIG_ERROR)?)
+            .build()
+            .map_err(|_| PROXY_CONFIG_ERROR)?;
+        Ok(Self {
+            client,
+            proxy: Some(proxy),
+        })
+    }
+
+    fn apply_to_command(&self, command: &mut Command) {
+        if let Some(proxy) = &self.proxy {
+            for key in [
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
+            ] {
+                command.env(key, proxy);
+            }
+            command.env("NO_PROXY", "").env("no_proxy", "");
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClaudeQuotaWindow {
@@ -238,7 +304,7 @@ fn find_claude_program(directories: impl IntoIterator<Item = PathBuf>) -> Option
         .find(|path| path.is_file())
 }
 
-fn claude_subscription_command() -> Option<Command> {
+fn claude_subscription_command(network: &ClaudeNetwork) -> Option<Command> {
     let mut command = Command::new(claude_program()?);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
@@ -261,13 +327,14 @@ fn claude_subscription_command() -> Option<Command> {
     ] {
         command.env_remove(key);
     }
+    network.apply_to_command(&mut command);
     Some(command)
 }
 
-pub async fn login() -> Result<(), &'static str> {
+pub async fn login(network: &ClaudeNetwork) -> Result<(), &'static str> {
     use std::sync::atomic::Ordering;
 
-    let mut command = claude_subscription_command().ok_or("cli_missing")?;
+    let mut command = claude_subscription_command(network).ok_or("cli_missing")?;
     command.args(["--setting-sources", "", "auth", "login", "--claudeai"]);
     if CLAUDE_AUTH_RUNNING.swap(true, Ordering::SeqCst) {
         return Err("auth_busy");
@@ -286,8 +353,11 @@ pub async fn login() -> Result<(), &'static str> {
     logged_in.then_some(()).ok_or("login_failed")
 }
 
-async fn renew_with_claude_code(config_directory: Option<&Path>) -> Option<Credential> {
-    let mut command = claude_subscription_command()?;
+async fn renew_with_claude_code(
+    network: &ClaudeNetwork,
+    config_directory: Option<&Path>,
+) -> Option<Credential> {
+    let mut command = claude_subscription_command(network)?;
 
     // Initialization checks the subscription login without starting a chat.
     // The child uses the credential store that supplied the expired login.
@@ -338,8 +408,11 @@ async fn renew_with_claude_code(config_directory: Option<&Path>) -> Option<Crede
         .filter(|credential| !credential.is_expired())
 }
 
-fn isolated_subscription_command(config_directory: Option<&Path>) -> Option<Command> {
-    let mut command = claude_subscription_command()?;
+fn isolated_subscription_command(
+    network: &ClaudeNetwork,
+    config_directory: Option<&Path>,
+) -> Option<Command> {
+    let mut command = claude_subscription_command(network)?;
     command
         .args(["--safe-mode", "--setting-sources", ""])
         .env_remove("CLAUDE_CONFIG_DIR")
@@ -352,9 +425,12 @@ fn isolated_subscription_command(config_directory: Option<&Path>) -> Option<Comm
     Some(command)
 }
 
-async fn send_quota_refresh_message(config_directory: Option<&Path>) -> Option<()> {
+async fn send_quota_refresh_message(
+    network: &ClaudeNetwork,
+    config_directory: Option<&Path>,
+) -> Option<()> {
     // Verify that the isolated CLI invocation resolves to the subscription.
-    let mut auth = isolated_subscription_command(config_directory)?;
+    let mut auth = isolated_subscription_command(network, config_directory)?;
     let mut child = auth
         .args(["auth", "status", "--json"])
         .stdout(Stdio::piped())
@@ -382,7 +458,7 @@ async fn send_quota_refresh_message(config_directory: Option<&Path>) -> Option<(
         return None;
     }
 
-    let mut command = isolated_subscription_command(config_directory)?;
+    let mut command = isolated_subscription_command(network, config_directory)?;
     let status = tokio::time::timeout(
         REFRESH_MESSAGE_TIMEOUT,
         command
@@ -595,7 +671,7 @@ impl QuotaState {
 }
 
 pub async fn fetch(
-    client: &reqwest::Client,
+    network: &ClaudeNetwork,
     manual: bool,
     refresh_message: bool,
     account: Option<String>,
@@ -652,7 +728,8 @@ pub async fn fetch(
         return state.finish_attempt(Err(("signed_out", "Claude Code login not found.")));
     };
     if state.begin_renewal(&credential, Instant::now()) {
-        if let Some(renewed) = renew_with_claude_code(credential.config_directory.as_deref()).await
+        if let Some(renewed) =
+            renew_with_claude_code(network, credential.config_directory.as_deref()).await
         {
             credential = renewed;
         }
@@ -661,12 +738,12 @@ pub async fn fetch(
         state.backoff_until = None;
         return state.finish_attempt(Err(CLAUDE_LOGIN_EXPIRED));
     }
-    let outcome = read_subscription_quota(client, state, &credential).await;
+    let outcome = read_subscription_quota(&network.client, state, &credential).await;
     if outcome
         .as_ref()
         .is_ok_and(|current| state.begin_quota_refresh(current, Utc::now(), refresh_message))
     {
-        let _ = send_quota_refresh_message(credential.config_directory.as_deref()).await;
+        let _ = send_quota_refresh_message(network, credential.config_directory.as_deref()).await;
         // The next quota poll uses the normal interval to respect the service limit.
     }
     state.credential = Some(credential);
@@ -755,6 +832,82 @@ mod tests {
     }
 
     use super::*;
+
+    #[tokio::test]
+    async fn local_proxy_is_opt_in_and_routes_http_and_cli_without_bypass() {
+        use std::io::{Read, Write};
+        let directory =
+            std::env::temp_dir().join(format!("cockpit-claude-proxy-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("claude-proxy.json");
+        let default = crate::http_client_builder().build().unwrap();
+        let network = ClaudeNetwork::load(&directory, &default).unwrap();
+        assert!(network.proxy.is_none());
+        let mut command = Command::new("claude-test");
+        network.apply_to_command(&mut command);
+        assert_eq!(command.as_std().get_envs().count(), 0);
+
+        std::fs::write(&path, r#"{"port":0}"#).unwrap();
+        assert!(ClaudeNetwork::load(&directory, &default).is_err());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::fs::write(&path, format!(r#"{{"port":{port}}}"#)).unwrap();
+        let network = ClaudeNetwork::load(&directory, &default).unwrap();
+        let mut command = Command::new("claude-test");
+        network.apply_to_command(&mut command);
+        let proxy = format!("http://127.0.0.1:{port}");
+        let env: std::collections::HashMap<_, _> = command
+            .as_std()
+            .get_envs()
+            .map(|(key, value)| {
+                (
+                    key.to_string_lossy().to_ascii_uppercase(),
+                    value.map(|value| value.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            assert_eq!(env[key].as_deref(), Some(proxy.as_str()));
+        }
+        assert_eq!(env["NO_PROXY"].as_deref(), Some(""));
+
+        listener.set_nonblocking(true).unwrap();
+        let worker = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(connection) => break connection,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("Proxy connection missing: {error}"),
+                }
+            };
+            // Some platforms inherit nonblocking mode from the listening socket.
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0_u8; 1];
+            while !request.ends_with(b"\r\n\r\n") && request.len() < 4096 {
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            assert!(String::from_utf8_lossy(&request).starts_with("CONNECT api.anthropic.com:443 "));
+            stream
+                .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+        });
+        assert!(network.client.get(USAGE_URL).send().await.is_err());
+        worker.join().unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
 
     #[test]
     fn retries_at_the_five_hour_boundary_and_honors_service_backoff() {

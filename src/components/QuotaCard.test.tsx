@@ -67,18 +67,17 @@ it.each(["checking", "current", "error", "available", "downloading", "ready", "i
   expect(container.querySelector(".codex-focus-content")).not.toHaveAttribute("inert");
 });
 
-it("keeps the original weekly ring when only today's member data is supplied", () => {
+it("shows only personal daily usage and keeps the weekly ring independent", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-07-16T12:00:00+08:00"));
   const { container } = render(<QuotaCard snapshot={codex} snapshots={[codex]} preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, dailyBudgetPercent: 20 }}
     codexDailyUsage={{ localDate: "2026-07-16", observedUsedPercent: 10, coverage: "complete", sampleCount: 1, firstObservedAt: codex.updatedAt, lastObservedAt: codex.updatedAt, source: "codex-session-rate-limits" }}
-    dailyPersonCosts={{ partial: false, people: [{ id: "alex", name: "成员甲", cost: 30, share: .3, color: "purple", unassigned: false }, { id: "blair", name: "成员乙", cost: 70, share: .7, color: "teal", unassigned: false }] }}
+    personalDailyRatio={15}
     onSelectProvider={() => {}} onLock={() => {}} onLanguage={() => {}} onDrag={() => {}} onHover={() => {}} consumingProviders={new Set()} />);
   expect(container.querySelector(".codex-ring-card--weekly .codex-ring-value")).toHaveTextContent("74%");
-  expect(container.querySelector(".codex-ring-card--daily .codex-ring-value")).toHaveTextContent("50%");
+  expect(container.querySelector(".codex-ring-card--daily .codex-ring-value")).toHaveTextContent("15%");
   expect(container.querySelectorAll(".codex-ring-card--weekly .person-cost-arc")).toHaveLength(0);
-  expect(container.querySelectorAll(".codex-ring-card--daily .person-cost-arc")).toHaveLength(2);
-  expect(container.querySelector('[data-person-id="alex"]')).toHaveAttribute("stroke-dasharray", "15 85");
+  expect(container.querySelectorAll(".codex-ring-card--daily .person-cost-arc")).toHaveLength(0);
   expect(screen.queryByText(/按金额估算分摊/)).not.toBeInTheDocument();
   expect(screen.queryByText("成员甲")).not.toBeInTheDocument();
   expect(screen.queryByText("成员乙")).not.toBeInTheDocument();
@@ -90,7 +89,7 @@ it("uses weekly member data on the Codex remaining ring and keeps a single-membe
   const { container } = render(<QuotaCard snapshot={codex} snapshots={[codex]} now={new Date(codex.updatedAt)}
     preferences={{ ...DEFAULT_WIDGET_PREFERENCES, codexFocusMode: true, language: "en", dailyBudgetPercent: 20 }}
     codexDailyUsage={{ localDate: "2026-07-16", observedUsedPercent: 10, coverage: "complete", sampleCount: 1, firstObservedAt: codex.updatedAt, lastObservedAt: codex.updatedAt, source: "codex-session-rate-limits" }}
-    dailyPersonCosts={{ partial: false, people: [{ ...a, share: 1 }] }}
+    personalDailyRatio={50}
     weeklyPersonCosts={{ codex: { partial: false, people: [a, b] } }}
     onSelectProvider={() => {}} onLock={() => {}} onLanguage={() => {}} onDrag={() => {}} onHover={() => {}} consumingProviders={new Set()} />);
   const weekly = screen.getByRole("group", { name: "Weekly remaining 74%" });
@@ -309,6 +308,7 @@ describe("QuotaCard platform ledger", () => {
     const view = render(renderFocusCard(snapshotAt(50)));
 
     expect(screen.getByRole("group", { name: "Weekly remaining 50%" })).toHaveClass("codex-ring-card--quota-high");
+    expect(within(screen.getByRole("group", { name: "Weekly remaining 50%" })).getByText("Weekly remaining")).toHaveAttribute("title", expect.stringContaining("advanced ChatGPT usage and Skydive"));
     expect(screen.getByRole("group", { name: /Today's used/ }).className).not.toMatch(/codex-ring-card--quota-(high|mid|low)/);
 
     view.rerender(renderFocusCard(snapshotAt(49)));

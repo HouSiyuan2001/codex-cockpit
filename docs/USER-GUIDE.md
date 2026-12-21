@@ -8,6 +8,9 @@
 
 “官方剩余额度”“本机历史 Token”“估算金额”来自不同链路。Token 不等于额度百分比，估算金额不是订阅账单。GPT‑6.1 Sol 已有默认计价和别名识别；统一价格表或本地覆盖优先，未知模型仍保留缺价提示。具体价格与估算规则以当前版本和空间价格表为准。
 
+对于已启用合并额度的账号，Codex 额度同时反映 ChatGPT 的高级推理、语音、图片生成及 Skydive 常规使用。Instant 文本聊天不限量。官方接口提供共享额度的剩余比例和重置时间，本机任务用量统计仍依赖各工具可读的用量记录。参见 [OpenAI 共享额度说明](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits)及 [Skydive 用量说明](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows)。
+
+
 ## 安装与第一次打开
 
 从[项目 Releases](https://github.com/HouSiyuan2001/codex-cockpit/releases)选 Mac 通用 DMG 或 Windows x64 安装包，核对同一版本的 SHA‑256 校验表。预发布版不一定出现在 latest 页面。普通使用者不需要安装 Node.js、Rust 或部署服务器。
@@ -37,6 +40,10 @@
 首次成功读取后，驾驶舱按本机 Claude 账号和组织分别保存额度。暂时断网时，鼠标移到「待更新」上可查看上次读取时间。5 小时和本周额度分别到期，已过期的数字不再显示。主动退出账号后不再显示本机旧读数。联网后会重试，服务限流时仍需等待。
 
 可选的[状态栏备用读取](https://code.claude.com/docs/en/statusline)仅适用于 Claude Code 能提供 `rate_limits` 的会话。在设置里开启 Claude，展开「Claude Code 状态栏备用读取」，将其中的 `statusLine` 字段合并到用户级 `~/.claude/settings.json`，重启 Claude Code。已有自定义状态栏请保留原命令，通过自己的脚本将同一份标准输入也传给驾驶舱命令。移除新增命令即可停用。移动应用后需更新命令路径。
+
+开启 Claude 时会展开「Claude 网络配置」提示，可以随时收起或重新展开。正常联网无需额外配置。若需要排查网络，可打开静态住宅 IP 指南，或用「复制给 Agent」请自己的 Agent 协助检查。应用不会自动购买或安装代理。
+
+如果设备已有专用本地 HTTP 代理，可以在驾驶舱本机配置目录建立 `claude-proxy.json`，内容为 `{"port": 本机代理端口}`（端口填写整数），再重启驾驶舱。Claude 额度查询、CLI 登录续期和到期补刷将走该回环端口。代理失败会保留上次额度并等待恢复。该配置仅作用于此设备，不参与共享空间同步。
 
 首次模型响应前可能没有额度。命令只在本机保存额度读数、窗口重置时间和采集时间，不保存会话正文，不会主动发送消息。没有可确认的本机账号时不使用这份备用缓存。
 

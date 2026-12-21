@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.7 - 2026-12-21
+
+- Add optional Claude network setup guidance and a copyable Agent prompt. Support a device-local HTTP proxy for Claude quota reads, subscription renewal, and refresh fallback.
+- Show personal daily Codex pacing consistently while preserving weekly team allocation. Explain shared ChatGPT and Skydive subscription quota.
+- Add Gemini Helium pricing and normalize model effort suffixes.
+
 ## 1.1.6 - 2026-12-16
 
 - Fix Astra API cost estimates when Codex omits the per-event reasoning token breakdown. Explain which models contributed unpriced usage and display the known subtotal.

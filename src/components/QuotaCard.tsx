@@ -32,7 +32,7 @@ import { resetWatchLabel } from "../lib/resetWatch";
 import { isCodexPlus, fiveHourRemaining, fiveHourWindow } from "../lib/plusQuota";
 import type { ResetWatch } from "../types";
 
-import { PersonCostArcs, PersonCostBar, WeeklyPersonCostTooltip } from "./PersonCostRing";
+import { PersonCostArcs, WeeklyPersonCostTooltip } from "./PersonCostRing";
 import { hasMemberBreakdown, type DailyPersonCosts } from "../lib/dailyPersonCosts";
 import type { WeeklyPersonCosts } from "../lib/weeklyPersonCosts";
 
@@ -44,9 +44,8 @@ interface Props {
   snapshot: ProviderSnapshot;
   snapshots: ProviderSnapshot[];
   preferences: WidgetPreferences;
-  sharedBudgetPercent?: number;
+  personalDailyRatio?: number | null;
   codexDailyUsage?: CodexDailyUsage | null;
-  dailyPersonCosts?: DailyPersonCosts;
   weeklyPersonCosts?: WeeklyPersonCosts;
   dailyRecommendation?: DailyRecommendation | null;
   personalUsageCalibration?: PersonalUsageCalibration | null;
@@ -279,7 +278,7 @@ function DailyQuotaControl({ language, cap, suggested, onChange, onReset, onInte
   </div>;
 }
 
-export function QuotaRing({ label, value, progress, tone, caption, detail, footer, overPace = false, innerProgress, personCosts, weeklyCosts, english = false, variant, badge, badgeTitle }: {
+export function QuotaRing({ label, value, progress, tone, caption, detail, footer, overPace = false, innerProgress, personCosts, weeklyCosts, english = false, variant, badge, badgeTitle, labelTitle }: {
   label: string;
   value: string;
   progress: number;
@@ -295,6 +294,7 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
   variant?: "claude" | "gemini-short" | "gemini-weekly" | "gemini-shared";
   badge?: ReactNode;
   badgeTitle?: string;
+  labelTitle?: string;
 }) {
   const compactDecimal = variant === "gemini-short" || variant === "gemini-weekly";
   const decimalIndex = compactDecimal ? value.indexOf(".") : -1;
@@ -313,7 +313,7 @@ export function QuotaRing({ label, value, progress, tone, caption, detail, foote
   return (
     <section className={`codex-ring-card codex-ring-card--${tone}${weeklyBand ? ` codex-ring-card--quota-${weeklyBand}` : ""}${dailyBand ? ` codex-ring-card--daily-${dailyBand}` : ""}${overPace ? " codex-ring-card--over_pace" : ""}${variant ? ` codex-ring-card--${variant}` : ""}`} role="group" aria-label={value === "—" ? label : `${label} ${value}%`}>
       <header className="codex-ring-header">
-        <span><i aria-hidden="true" />{label}</span>
+        <span title={labelTitle}><i aria-hidden="true" />{label}</span>
         <small title={badgeTitle}>{badge ?? (tone === "weekly" ? "LIVE" : "PLAN")}</small>
       </header>
       <div className={`codex-ring-visual${innerProgress !== undefined ? " codex-ring-visual--dual" : ""}`}
@@ -760,9 +760,8 @@ export const QuotaCard = memo(function QuotaCard({
   snapshot,
   snapshots,
   preferences,
-  sharedBudgetPercent,
+  personalDailyRatio,
   codexDailyUsage = null,
-  dailyPersonCosts,
   weeklyPersonCosts,
   dailyRecommendation = null,
   personalUsageCalibration = null,
@@ -1005,11 +1004,13 @@ export const QuotaCard = memo(function QuotaCard({
     const dailyUsed = todayAdvice.todayUsedPercent;
     const dailySuggested = todayAdvice.todaySuggestedPercent;
     const dailyBudget = preferences.dailyBudgetPercent;
-    const accountBudget = sharedBudgetPercent ?? dailyBudget;
     const number = new Intl.NumberFormat(language === "en" ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
-    const dailyBudgetUsageRatio = dailyUsageRatio(dailyUsed, accountBudget);
+    const dailyBudgetUsageRatio = personalDailyRatio !== undefined ? personalDailyRatio : dailyUsageRatio(dailyUsed, dailyBudget);
     const dailyBudgetExhausted = dailyBudgetUsageRatio !== null && dailyBudgetUsageRatio >= 100;
     const weeklyLabel = language === "en" ? "Weekly remaining" : "本周剩余";
+    const sharedQuotaTitle = language === "en"
+      ? "On accounts with shared usage, this includes Codex, advanced ChatGPT usage and Skydive. Instant text chats are unlimited."
+      : "已合并额度的账号共用：Codex、ChatGPT 高级用量、Skydive。Instant 文本聊天不限量。";
     const dailyLabel = language === "en" ? "Today's used" : "今日已用";
     const fiveHourRemainingLabel = language === "en" ? "5h remaining" : "5 小时剩余";
     const claudeUsed = claudeView?.fiveHourUsed ?? null;
@@ -1074,6 +1075,7 @@ export const QuotaCard = memo(function QuotaCard({
     const aiCodexRing = (
       <QuotaRing
         label="Codex"
+        labelTitle={sharedQuotaTitle}
         value={available && focusRemaining !== null ? number.format(focusRemaining) : "—"}
         progress={available && focusRemaining !== null ? focusRemaining : 0}
         innerProgress={hasFiveHour ? shortRemaining : undefined}
@@ -1085,9 +1087,12 @@ export const QuotaCard = memo(function QuotaCard({
             <span>{focusWindow?.period === "5h" ? (language === "en" ? "5h remaining" : "5h 剩余") : focusWindow?.period === "monthly" ? t.monthlyShort : weeklyLabel} <strong>{available && focusRemaining !== null ? `${number.format(focusRemaining)}%` : "—"}</strong></span>
             <QuotaResetRow label={codexResetLabel} resetsAt={available ? focusWindow?.window.resetsAt ?? null : null} now={now} language={language} />
             {focusWindow?.period !== "5h" && codexFiveHourFooter}
-            {dailyBudgetUsageRatio !== null && hasMemberBreakdown(dailyPersonCosts) && (
-              <PersonCostBar data={dailyPersonCosts} progress={dailyBudgetUsageRatio} label={dailyLabel} english={language === "en"} />
-            )}
+            <div className="person-cost-bar" title={language === "en" ? "Estimated personal usage from known daily costs" : "按当日已知成本估算个人用量"}>
+              <div className="person-cost-bar-heading"><span>{dailyLabel}</span><strong>{dailyBudgetUsageRatio === null ? "—" : number.format(dailyBudgetUsageRatio) + "%"}</strong></div>
+              <div className="person-cost-bar-track" aria-hidden="true">
+                <span style={{ width: `${Math.min(dailyBudgetUsageRatio ?? 0, 100)}%`, backgroundColor: "var(--accent, #70b3d0)" }} />
+              </div>
+            </div>
           </div>
         )}
       />
@@ -1172,6 +1177,7 @@ export const QuotaCard = memo(function QuotaCard({
                   <div className="codex-focus-ring-grid">
                     <QuotaRing
                       label={weeklyLabel}
+                      labelTitle={sharedQuotaTitle}
                       value={focusRemaining === null ? "—" : number.format(focusRemaining)}
                       progress={focusRemaining ?? 0}
                       innerProgress={hasFiveHour ? shortRemaining : undefined}
@@ -1189,10 +1195,10 @@ export const QuotaCard = memo(function QuotaCard({
                     />
                     <QuotaRing
                       label={dailyLabel}
+                      labelTitle={language === "en" ? "Estimated personal usage from known daily costs" : "按当日已知成本估算个人用量"}
                       value={dailyBudgetUsageRatio === null ? "—" : number.format(dailyBudgetUsageRatio)}
                       progress={dailyBudgetUsageRatio ?? 0}
                       tone="daily"
-                      personCosts={dailyPersonCosts}
                       overPace={dailyBudgetExhausted}
                       footer={<DailyQuotaControl language={language} cap={dailyBudget} suggested={dailySuggested} onChange={onDailyBudgetChange}
                         onReset={onResetDailyBudget} onInteractionChange={onSliderInteraction} />}
@@ -1526,7 +1532,7 @@ function CapsuleQuotaRings({ remaining, dailyRatio, watchActive = false, shortRe
   );
 }
 
-export const QuotaOrb = memo(function QuotaOrb({ snapshot, onDrag, onActivate = () => undefined, onPointerDrag, capsuleLiquidGlass = false, language = "zh-CN", compactLayout = "float", colorTheme = "aurora", accentColor = "#397ae0", resolvedAppearance = "light", dailyUsage = null, dailyRecommendation = null, dailyBudgetPercent = null, fontScale = 1.15, resetWatch = null, cockpitMode = "codex", codexEnabled = true, claudeEnabled, geminiEnabled, capsuleCorner = "right-bottom", claudeWeeklyRemaining = null, claudeFiveHourUsed = null, claudeFiveHourAwaitingRefresh = false,  geminiFiveHourRemaining = null, geminiWeeklyRemaining = null, sharedFiveHourRemaining = null, sharedWeeklyRemaining = null, geminiStatus = "unavailable" }: Pick<Props, "snapshot" | "onDrag" | "dailyRecommendation"> & { onActivate?: () => void; onPointerDrag?: () => CapsulePointerDrag; capsuleLiquidGlass?: boolean; language?: Language; compactLayout?: WindowCompactLayout; colorTheme?: ColorTheme; accentColor?: string; resolvedAppearance?: ResolvedAppearance; dailyUsage?: CodexDailyUsage | null; dailyBudgetPercent?: number | null; fontScale?: number; resetWatch?: ResetWatch | null; cockpitMode?: CockpitMode; codexEnabled?: boolean; claudeEnabled?: boolean; geminiEnabled?: boolean; capsuleCorner?: CapsuleCorner; claudeWeeklyRemaining?: number | null; claudeFiveHourUsed?: number | null; claudeFiveHourAwaitingRefresh?: boolean; geminiFiveHourRemaining?: number | null; geminiWeeklyRemaining?: number | null; sharedFiveHourRemaining?: number | null; sharedWeeklyRemaining?: number | null; geminiStatus?: GeminiQuota["status"] }) {
+export const QuotaOrb = memo(function QuotaOrb({ snapshot, onDrag, onActivate = () => undefined, onPointerDrag, capsuleLiquidGlass = false, language = "zh-CN", compactLayout = "float", colorTheme = "aurora", accentColor = "#397ae0", resolvedAppearance = "light", dailyUsage = null, dailyRecommendation = null, dailyBudgetPercent = null, personalDailyRatio, fontScale = 1.15, resetWatch = null, cockpitMode = "codex", codexEnabled = true, claudeEnabled, geminiEnabled, capsuleCorner = "right-bottom", claudeWeeklyRemaining = null, claudeFiveHourUsed = null, claudeFiveHourAwaitingRefresh = false,  geminiFiveHourRemaining = null, geminiWeeklyRemaining = null, sharedFiveHourRemaining = null, sharedWeeklyRemaining = null, geminiStatus = "unavailable" }: Pick<Props, "snapshot" | "onDrag" | "dailyRecommendation"> & { onActivate?: () => void; onPointerDrag?: () => CapsulePointerDrag; capsuleLiquidGlass?: boolean; language?: Language; compactLayout?: WindowCompactLayout; colorTheme?: ColorTheme; accentColor?: string; resolvedAppearance?: ResolvedAppearance; dailyUsage?: CodexDailyUsage | null; dailyBudgetPercent?: number | null; personalDailyRatio?: number | null; fontScale?: number; resetWatch?: ResetWatch | null; cockpitMode?: CockpitMode; codexEnabled?: boolean; claudeEnabled?: boolean; geminiEnabled?: boolean; capsuleCorner?: CapsuleCorner; claudeWeeklyRemaining?: number | null; claudeFiveHourUsed?: number | null; claudeFiveHourAwaitingRefresh?: boolean; geminiFiveHourRemaining?: number | null; geminiWeeklyRemaining?: number | null; sharedFiveHourRemaining?: number | null; sharedWeeklyRemaining?: number | null; geminiStatus?: GeminiQuota["status"] }) {
   const [idle, setIdle] = useState(false);
   const idleTimer = useRef<number | null>(null);
   const dragGesture = useRef<{ screenX: number; screenY: number; started: boolean } | null>(null);
@@ -1562,7 +1568,7 @@ export const QuotaOrb = memo(function QuotaOrb({ snapshot, onDrag, onActivate = 
   // Keep the capsule's daily figure identical to the expanded card: today's
   // observed use divided by the user's daily personal cap. The outer ring
   // remains the independent weekly quota remainder.
-  const dailyBudgetUsageRatio = dailyUsageRatio(dailyUsed, dailyBudgetPercent);
+  const dailyBudgetUsageRatio = personalDailyRatio !== undefined ? personalDailyRatio : dailyUsageRatio(dailyUsed, dailyBudgetPercent);
   const plus = isCodexPlus(snapshot);
   const shortRemaining = fiveHourRemaining(snapshot);
   const hasFiveHour = plus && shortRemaining !== null;

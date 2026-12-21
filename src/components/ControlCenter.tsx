@@ -19,6 +19,7 @@ import { ProviderMark } from "./ProviderMark";
 import { TeamMemberSettings } from "./TeamMemberSettings";
 import { CloudSyncSettings } from "./CloudSyncSettings";
 import { LocalUsageSourceSettings } from "./LocalUsageSourceSettings";
+import { ClaudeNetworkGuide } from "./ClaudeNetworkGuide";
 import { effectiveCockpitMode, enabledProviderFlags } from "../lib/geminiCockpit";
 
 import { loadUsageTimeSelection, saveUsageTimeSelection, type UsageTimeSelection } from "../lib/usageTimeSelection";
@@ -60,6 +61,7 @@ interface Props {
 
 export function ControlCenter({ page: controlledPage, onPageChange, preferences, language, comfortFeedback = [], dailyUsage = [], dailyUsageHistory = [], dailyRecommendation = null, weeklyRemainingPercent = null, carryInPercent = 0, onComfortFeedback = () => undefined, comfortUsage = null, comfortPersonId = null, comfortUsageError = false, comfortSaving = false, comfortSaveError = null, onComfortPersonChange = () => undefined, onComfortSnapshotRefresh = () => undefined, onUsageGroupsChange = () => undefined, onCheckUpdate = () => undefined, updateContent, updateBusy = false, onClose, onRefresh, onOpenCodexResets = () => undefined, onDrag = () => undefined, onPreferences, onSliderInteraction = () => undefined, autostartEnabled, onAutostart }: Props) {
   const [lineConfig, setLineConfig] = useState<string | null>(null);
+  const [claudeNetworkGuideOpen, setClaudeNetworkGuideOpen] = useState(false);
   const dialogRef = useModalDialog<HTMLElement>(onClose);
   const selectedPersonCurve = useMemo(() => personalizeComfortCurve(
     comfortFeedback.filter(record => (record.personId ?? null) === comfortPersonId)
@@ -319,6 +321,7 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
               <span><strong>Claude</strong><small>{zh ? "显示 Claude 与 AI 驾驶舱及 Claude 用量" : "Show Claude and AI cockpits and Claude usage"}</small></span>
               <span className="switch"><input type="checkbox" aria-label="Claude" checked={preferences.claudeEnabled} disabled={!providerFlags.codex && !providerFlags.gemini} onChange={(event) => {
                 if (event.target.checked) {
+                  setClaudeNetworkGuideOpen(true);
                   updatePreferences({ claudeEnabled: true });
                   return;
                 }
@@ -326,9 +329,13 @@ export function ControlCenter({ page: controlledPage, onPageChange, preferences,
                 const nextMode = preferences.cockpitMode === "claude"
                   ? (bothOthers ? "ai" : providerFlags.codex ? "codex" : "gemini")
                   : (preferences.cockpitMode === "ai" && !bothOthers ? (providerFlags.codex ? "codex" : "gemini") : preferences.cockpitMode);
+                setClaudeNetworkGuideOpen(false);
                 updatePreferences({ claudeEnabled: false, cockpitMode: nextMode });
               }} /><i /></span>
             </label>
+            {preferences.claudeEnabled && (
+              <ClaudeNetworkGuide zh={zh} open={claudeNetworkGuideOpen} onOpenChange={setClaudeNetworkGuideOpen} />
+            )}
             {preferences.claudeEnabled && (
               <details onToggle={event => {
                 if (event.currentTarget.open) void claudeStatusLineConfig().then(setLineConfig).catch(() => setLineConfig(null));

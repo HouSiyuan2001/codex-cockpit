@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-/// Anthropic API prices in USD per million tokens, checked on 2026-11-09
+/// Anthropic API prices in USD per million tokens, checked on 2026-12-20
 /// against https://platform.claude.com/docs/en/about-claude/pricing.
-pub const PRICE_TABLE_CHECKED_AT: &str = "2026-11-09";
+pub const PRICE_TABLE_CHECKED_AT: &str = "2026-12-20";
 const MAX_HISTORY_DAYS: u32 = 400;
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 

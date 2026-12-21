@@ -8,7 +8,6 @@ import { buildClaudeCockpitView, mayUseSharedClaudeQuota } from "./lib/claudeCoc
 import { buildGeminiCockpitView, effectiveCockpitMode, enabledProviderFlags, geminiFiveHourUsedPercent, resolveCapsuleLayout } from "./lib/geminiCockpit";
 import { allocateSharedPlan, sharedRecommendation } from "./lib/sharedDailyPlan";
 import { closeControlCenterWindow, loginClaudeCode } from "./lib/bridge";
-import { buildDailyPersonCosts } from "./lib/dailyPersonCosts";
 import { buildWeeklyPersonCosts } from "./lib/weeklyPersonCosts";
 import { useSharedProviderUsage } from "./hooks/useSharedProviderUsage";
 import { mergeSyncedComfortFeedback } from "./lib/comfortSync";
@@ -819,7 +818,6 @@ export default function App() {
   const localPlanOverrides = !sharedPlan.connected && planPerson && preferences.dailyBudgetLocalDate === usageDay ? {[planPerson.id]:{value:preferences.dailyBudgetPercent,revision:0}} : {};
   const allocation = allocateSharedPlan(dailyRecommendation?.targetPercent ?? 0, planPeople.map(group=>group.id), sharedPlan.plan?.people ?? localPlanOverrides);
   const personalPlanBudget = planPerson ? allocation.allocations[planPerson.id] : preferences.dailyBudgetPercent;
-  const totalPlanBudget = planPeople.length ? allocation.total : dailyRecommendation?.targetPercent ?? preferences.dailyBudgetPercent;
 
   useEffect(() => {
     if (!startupReady || current?.provider !== "codex" || !dailyRecommendation) return;
@@ -841,9 +839,9 @@ export default function App() {
     if (nextRecords === currentRecords) return;
     commitRuntimeState({ ...runtimeStateRef.current, dailyRecommendations: nextRecords });
   }, [commitRuntimeState, current?.provider, dailyRecommendation, startupReady]);
-  const compactCapsuleRatio = useMemo(() => {
+  // Use the same personal daily ratio for the expanded card and compact capsule.
+  const personalDailyRatio = useMemo(() => {
     if (!current || current.provider !== "codex") return null;
-    if (isCodexPlus(current)) return fiveHourRemaining(current) ?? current.weeklyWindow?.remainingPercent ?? null;
     const quotaWindows = trackedQuotaWindows(current);
     const weeklyWindow = quotaWindows.find(({ period }) => period === "weekly") ?? quotaWindows[0] ?? null;
     const todayAdvice = buildTodayQuotaAdvice({
@@ -853,8 +851,25 @@ export default function App() {
       status: current.status,
       dynamicRecommendation: dailyRecommendation,
     });
-    return dailyUsageRatio(todayAdvice.todayUsedPercent, totalPlanBudget);
-  }, [codexDailyUsage, current, dailyRecommendation, totalPlanBudget]);
+    const used = todayAdvice.todayUsedPercent;
+    if (used === null || used === 0) return dailyUsageRatio(used, personalPlanBudget);
+    if (!comfortUsage || !planPerson) {
+      return planPeople.length > 1 ? null : dailyUsageRatio(used, personalPlanBudget);
+    }
+    if (planPeople.length === 1 && comfortUsage.devices.every(device => planPerson.deviceIds.includes(device.id))) {
+      return dailyUsageRatio(used, personalPlanBudget);
+    }
+    const allocation = buildPersonQuotaAllocation(comfortUsage, planPerson.id, localDateKey(planningNow), {
+      observedUsedPercent: used,
+      usageCoverage: codexDailyUsage?.coverage ?? "partial",
+      usageObservedAt: codexDailyUsage?.lastObservedAt ?? null,
+    }, planningNow);
+    const personalUsed = allocation?.allocatedUsedPercent ?? null;
+    return dailyUsageRatio(personalUsed, personalPlanBudget);
+  }, [codexDailyUsage, current, dailyRecommendation, personalPlanBudget, comfortUsage, planPerson, planPeople.length, planningNow]);
+  const compactCapsuleRatio = current?.provider === "codex" && isCodexPlus(current)
+    ? fiveHourRemaining(current) ?? current.weeklyWindow?.remainingPercent ?? null
+    : personalDailyRatio;
   const geminiView = useMemo(() => buildGeminiCockpitView(geminiQuota, planningNow), [geminiQuota, planningNow]);
   const { codex: showCodex, claude: showClaude, gemini: showGemini } = providerFlags;
   useEffect(() => {
@@ -909,10 +924,7 @@ export default function App() {
     gemini: geminiWeeklyReset,
     "gemini-shared": geminiSharedWeeklyReset,
   }, planningNow, preferences.personRingColors), [comfortUsage, weeklyProviderUsage, compact, controlOpen, codexWeeklyReset, claudeWeeklyReset, geminiWeeklyReset, geminiSharedWeeklyReset, planningNow, preferences.personRingColors]);
-  const dailyPersonCosts = useMemo(() => {
-    const costs = buildDailyPersonCosts(comfortUsage, planningNow, preferences.personRingColors);
-    return comfortUsageError ? { ...costs, partial: true } : costs;
-  }, [comfortUsage, comfortUsageError, planningNow, preferences.personRingColors]);
+
 
   const savePreferences = useCallback((next: WidgetPreferences) => {
     const sequence = ++preferenceSaveSequence.current;
@@ -1393,7 +1405,8 @@ export default function App() {
         resolvedAppearance={resolvedAppearance}
         dailyUsage={codexDailyUsage}
         dailyRecommendation={dailyRecommendation}
-        dailyBudgetPercent={totalPlanBudget}
+        dailyBudgetPercent={personalPlanBudget}
+        personalDailyRatio={personalDailyRatio}
         fontScale={preferences.fontScale}
         cockpitMode={activeCockpitMode}
         codexEnabled={providerFlags.codex}
@@ -1421,9 +1434,8 @@ export default function App() {
       snapshot={current}
       snapshots={orderedSnapshots}
       preferences={{ ...preferences, dailyBudgetPercent: personalPlanBudget }}
-      sharedBudgetPercent={totalPlanBudget}
       codexDailyUsage={codexDailyUsage}
-      dailyPersonCosts={dailyPersonCosts}
+      personalDailyRatio={personalDailyRatio}
       weeklyPersonCosts={weeklyPersonCosts}
       dailyRecommendation={dailyRecommendation}
       personalUsageCalibration={personalUsageCalibration}
