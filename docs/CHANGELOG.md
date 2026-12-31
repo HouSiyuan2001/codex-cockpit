@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.8 - 2026-12-31
+
+- Restore the Codex daily member breakdown in the combined AI dashboard. Split the bar by estimated daily cost while keeping the personal usage percentage and weekly distribution. Keep the single-color bar for one member.
+- Add ProdClub sponsorship information to the Chinese README.
+
 ## 1.1.7 - 2026-12-21
 
 - Add optional Claude network setup guidance and a copyable Agent prompt. Support a device-local HTTP proxy for Claude quota reads, subscription renewal, and refresh fallback.

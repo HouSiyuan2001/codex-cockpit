@@ -32,7 +32,7 @@ import { resetWatchLabel } from "../lib/resetWatch";
 import { isCodexPlus, fiveHourRemaining, fiveHourWindow } from "../lib/plusQuota";
 import type { ResetWatch } from "../types";
 
-import { PersonCostArcs, WeeklyPersonCostTooltip } from "./PersonCostRing";
+import { PersonCostArcs, PersonCostBar, WeeklyPersonCostTooltip } from "./PersonCostRing";
 import { hasMemberBreakdown, type DailyPersonCosts } from "../lib/dailyPersonCosts";
 import type { WeeklyPersonCosts } from "../lib/weeklyPersonCosts";
 
@@ -45,6 +45,8 @@ interface Props {
   snapshots: ProviderSnapshot[];
   preferences: WidgetPreferences;
   personalDailyRatio?: number | null;
+  sharedBudgetPercent?: number;
+  dailyPersonCosts?: DailyPersonCosts;
   codexDailyUsage?: CodexDailyUsage | null;
   weeklyPersonCosts?: WeeklyPersonCosts;
   dailyRecommendation?: DailyRecommendation | null;
@@ -761,6 +763,8 @@ export const QuotaCard = memo(function QuotaCard({
   snapshots,
   preferences,
   personalDailyRatio,
+  sharedBudgetPercent,
+  dailyPersonCosts,
   codexDailyUsage = null,
   weeklyPersonCosts,
   dailyRecommendation = null,
@@ -1000,12 +1004,14 @@ export const QuotaCard = memo(function QuotaCard({
       dailyUsage: codexDailyUsage,
       status: snapshot.status,
       dynamicRecommendation: dailyRecommendation,
+      now,
     });
     const dailyUsed = todayAdvice.todayUsedPercent;
     const dailySuggested = todayAdvice.todaySuggestedPercent;
     const dailyBudget = preferences.dailyBudgetPercent;
     const number = new Intl.NumberFormat(language === "en" ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
     const dailyBudgetUsageRatio = personalDailyRatio !== undefined ? personalDailyRatio : dailyUsageRatio(dailyUsed, dailyBudget);
+    const sharedDailyRatio = dailyUsageRatio(dailyUsed, sharedBudgetPercent ?? dailyBudget);
     const dailyBudgetExhausted = dailyBudgetUsageRatio !== null && dailyBudgetUsageRatio >= 100;
     const weeklyLabel = language === "en" ? "Weekly remaining" : "本周剩余";
     const sharedQuotaTitle = language === "en"
@@ -1087,12 +1093,15 @@ export const QuotaCard = memo(function QuotaCard({
             <span>{focusWindow?.period === "5h" ? (language === "en" ? "5h remaining" : "5h 剩余") : focusWindow?.period === "monthly" ? t.monthlyShort : weeklyLabel} <strong>{available && focusRemaining !== null ? `${number.format(focusRemaining)}%` : "—"}</strong></span>
             <QuotaResetRow label={codexResetLabel} resetsAt={available ? focusWindow?.window.resetsAt ?? null : null} now={now} language={language} />
             {focusWindow?.period !== "5h" && codexFiveHourFooter}
-            <div className="person-cost-bar" title={language === "en" ? "Estimated personal usage from known daily costs" : "按当日已知成本估算个人用量"}>
+            {sharedDailyRatio !== null && hasMemberBreakdown(dailyPersonCosts) ? (
+              <PersonCostBar data={dailyPersonCosts} progress={sharedDailyRatio} personalProgress={dailyBudgetUsageRatio}
+                label={dailyLabel} english={english} />
+            ) : <div className="person-cost-bar" title={language === "en" ? "Estimated personal usage from known daily costs" : "按当日已知成本估算个人用量"}>
               <div className="person-cost-bar-heading"><span>{dailyLabel}</span><strong>{dailyBudgetUsageRatio === null ? "—" : number.format(dailyBudgetUsageRatio) + "%"}</strong></div>
               <div className="person-cost-bar-track" aria-hidden="true">
                 <span style={{ width: `${Math.min(dailyBudgetUsageRatio ?? 0, 100)}%`, backgroundColor: "var(--accent, #70b3d0)" }} />
               </div>
-            </div>
+            </div>}
           </div>
         )}
       />

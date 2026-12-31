@@ -1,7 +1,7 @@
 {
   "name": "quota-float",
   "private": true,
-  "version": "1.1.7",
+  "version": "1.1.8",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -37,6 +37,9 @@
     "vitest": "^5.0.3"
   },
   "overrides": {
-    "picomatch": "npm:@ryotsu/picomatch@4.0.7-a"
+    "picomatch": "npm:@ryotsu/picomatch@4.0.7-a",
+    "jsdom": {
+      "parse5": "8.1.1"
+    }
   }
 }

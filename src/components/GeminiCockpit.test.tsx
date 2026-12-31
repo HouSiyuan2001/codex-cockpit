@@ -164,6 +164,35 @@ describe("Gemini model pools", () => {
     expect(screen.getByRole("radio", { name: "Gemini" })).toHaveAttribute("aria-checked", "true");
   });
 
+  it("keeps personal daily usage while splitting the AI-mode bar by today's member shares", () => {
+    const members = [
+      { id: "a", name: "Member A", cost: 3, share: .75, color: "#d37898", unassigned: false },
+      { id: "b", name: "Member B", cost: 1, share: .25, color: "#648cca", unassigned: false },
+    ];
+    const renderCard = (people: typeof members, used = 24) => <QuotaCard
+      snapshot={codex} snapshots={[codex]} now={now}
+      preferences={{ ...DEFAULT_WIDGET_PREFERENCES, cockpitMode: "ai", codexEnabled: true, geminiEnabled: true, dailyBudgetPercent: 10 }}
+      geminiView={buildGeminiCockpitView(geminiQuota, now)}
+      codexDailyUsage={{ localDate: "2026-11-26", observedUsedPercent: used, coverage: "complete", sampleCount: 1, firstObservedAt: codex.updatedAt, lastObservedAt: codex.updatedAt, source: "codex-session-rate-limits" }}
+      personalDailyRatio={148.9} sharedBudgetPercent={20}
+      dailyPersonCosts={{ people, partial: false }}
+      weeklyPersonCosts={{ codex: { people: members, partial: false } }}
+      onSelectProvider={noop} onLock={noop} onLanguage={noop} onDrag={noop} onHover={noop} consumingProviders={new Set()} />;
+    const { container, rerender } = render(renderCard(members));
+    const bar = () => container.querySelector(".person-cost-bar")!;
+    const widths = () => Array.from(bar().querySelectorAll<HTMLElement>(".person-cost-bar-track > span"), item => item.style.width);
+    expect(bar().querySelector(".person-cost-bar-heading")).toHaveTextContent("148.9%");
+    expect(widths()).toEqual(["75%", "25%"]);
+    expect(within(bar() as HTMLElement).getByRole("list")).toHaveTextContent("Member A75%Member B25%");
+    expect(within(bar() as HTMLElement).getByRole("img")).toHaveAttribute("aria-label", "今日合计已用：120% · 按成本估算");
+    rerender(renderCard(members, 10));
+    expect(widths()).toEqual(["37.5%", "12.5%"]);
+    rerender(renderCard([{ ...members[0], share: 1 }]));
+    expect(widths()).toEqual(["100%"]);
+    expect(bar().querySelector(".person-cost-bar-labels")).toBeNull();
+    expect(container.querySelectorAll(".person-cost-arc")).toHaveLength(2);
+  });
+
   it("shows check-in for Codex in AI mode and hides it when Codex is off", () => {
     const onCockpitModeChange = vi.fn();
     const renderCard = (codexEnabled: boolean) => <QuotaCard

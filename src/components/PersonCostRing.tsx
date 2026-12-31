@@ -29,19 +29,21 @@ export function PersonCostArcs({ data, progress, startOffset = 0, hatched = fals
   </>;
 }
 
-export function PersonCostBar({ data, progress, label, english }: {
-  data: DailyPersonCosts; progress: number; label: string; english: boolean;
+export function PersonCostBar({ data, progress, personalProgress, label, english }: {
+  data: DailyPersonCosts; progress: number; personalProgress: number | null; label: string; english: boolean;
 }) {
   const number = new Intl.NumberFormat(english ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
   const percent = (value: number) => `${number.format(value)}%`;
-  const filled = Math.min(progress, 100);
+  const filled = Math.max(0, Math.min(progress, 100));
   const basis = english
     ? (data.partial ? "Known costs only" : "Cost estimate")
     : (data.partial ? "仅已知成本" : "按成本估算");
+  const sharedLabel = english ? `Team daily usage: ${percent(progress)}` : `今日合计已用：${percent(progress)}`;
+  const personalLabel = english ? "Personal daily usage / personal cap" : "个人今日已用 / 个人上限";
   return (
-    <div className="person-cost-bar" title={basis}>
-      <div className="person-cost-bar-heading"><span>{label}</span><strong>{percent(progress)}</strong></div>
-      <div className="person-cost-bar-track" aria-hidden="true">
+    <div className="person-cost-bar">
+      <div className="person-cost-bar-heading" title={personalLabel}><span>{label}</span><strong>{personalProgress === null ? "—" : percent(personalProgress)}</strong></div>
+      <div className="person-cost-bar-track" title={`${sharedLabel} · ${basis}`} role="img" aria-label={`${sharedLabel} · ${basis}`}>
         {data.people.map(person => (
           <span key={person.id} style={{ width: `${filled * person.share}%`, backgroundColor: person.color }} />
         ))}
@@ -49,7 +51,7 @@ export function PersonCostBar({ data, progress, label, english }: {
       <div className="person-cost-bar-labels" role="list" aria-label={basis}>
         {data.people.map(person => {
           const name = person.unassigned ? (english ? "Unassigned" : "未归属") : person.name;
-          const contribution = percent(progress * person.share);
+          const contribution = percent(person.share * 100);
           return (
             <span key={person.id} role="listitem" title={`${name} ${contribution}`}>
               <i aria-hidden="true" style={{ backgroundColor: person.color }} />

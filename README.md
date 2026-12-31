@@ -71,6 +71,13 @@ App 会自动查找本机 Codex 数据目录。找不到时，到「设置 → �
 
 <a href="assets/support/dice-coffee.png"><img src="assets/support/dice-coffee.png" alt="支付宝收款码：投喂骰子一杯咖啡" width="360"></a>
 
+<table>
+  <tr>
+    <td width="180"><a href="https://prodclub.ai/r/DXVFDX?src=codex-cockpit"><img src="assets/support/prodclub.png" alt="ProdClub.ai" width="150"></a></td>
+    <td>感谢 ProdClub 赞助本项目！ProdClub 提供稳定、高效的 ChatGPT、Gemini 等海外 AI 会员代充服务，支持支付宝付款，提供 30 天质保，可开发票。驾驶舱用户通过<a href="https://prodclub.ai/r/DXVFDX?src=codex-cockpit">此链接</a>下单，ChatGPT Plus 仅需 136&nbsp;元/月。</td>
+  </tr>
+</table>
+
 <details>
 <summary>🤖 不想自己装？让你的 AI 来帮忙</summary>
 
