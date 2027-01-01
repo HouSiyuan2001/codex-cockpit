@@ -1510,7 +1510,7 @@ export function capsuleLogicalWidth(dailyRatio: number | null, fontScale = 1.15)
   return Math.ceil(Math.min(196, Math.max(88, 88 + Math.max(0, label.length - 3) * 10 * scale)));
 }
 
-function CapsuleQuotaRings({ remaining, dailyRatio, watchActive = false, shortRemaining, valueKind = "used", variant }: { remaining: number; dailyRatio: number | null; watchActive?: boolean; shortRemaining?: number | null; valueKind?: "used" | "remaining" | "five-hour-used"; variant?: "claude" | "gemini-short" | "gemini-weekly" }) {
+function CapsuleQuotaRings({ remaining, dailyRatio, displayRatio = dailyRatio, watchActive = false, shortRemaining, valueKind = "used", variant }: { remaining: number; dailyRatio: number | null; displayRatio?: number | null; watchActive?: boolean; shortRemaining?: number | null; valueKind?: "used" | "remaining" | "five-hour-used"; variant?: "claude" | "gemini-short" | "gemini-weekly" }) {
   let dailyTone = "normal";
   if (dailyRatio !== null) {
     if (valueKind === "remaining") {
@@ -1535,7 +1535,7 @@ function CapsuleQuotaRings({ remaining, dailyRatio, watchActive = false, shortRe
         {watchActive ? <span className="capsule-watch-badge"><Bell weight="fill" /></span> : null}
       </span>
       <span className="capsule-daily-value">
-        <b>{compactPercent(dailyRatio)}{dailyRatio === null ? null : <small>%</small>}</b>
+        <b>{compactPercent(displayRatio)}{displayRatio === null ? null : <small>%</small>}</b>
       </span>
     </section>
   );
@@ -1588,6 +1588,7 @@ export const QuotaOrb = memo(function QuotaOrb({ snapshot, onDrag, onActivate = 
   const claudeShowingWeekly = claudeFiveHourUsed === null && !claudeFiveHourAwaitingRefresh;
   const claudeRatio = claudeShowingWeekly ? claudeWeeklyRemaining
     : claudeFiveHourUsed;
+  // The compact label shows remaining quota; preserve the original consumption risk thresholds.
   const geminiUsed = geminiFiveHourUsedPercent(geminiFiveHourRemaining);
   const sharedUsed = geminiFiveHourUsedPercent(sharedFiveHourRemaining);
   const resolvedLayout = compactLayout === "capsule" ? resolveCapsuleLayout({
@@ -1598,8 +1599,8 @@ export const QuotaOrb = memo(function QuotaOrb({ snapshot, onDrag, onActivate = 
     corner: capsuleCorner,
     codexRatio: capsuleValue,
     claudeRatio,
-    geminiRatio: geminiUsed,
-    sharedRatio: sharedUsed,
+    geminiRatio: geminiFiveHourRemaining,
+    sharedRatio: sharedFiveHourRemaining,
     fontScale,
   }) : null;
   const aiCapsule = capsuleMode === "ai" && resolvedLayout?.shape === "pair-codex-claude" ? aiCapsuleDimensions(capsuleValue, claudeRatio, fontScale) : null;
@@ -1616,10 +1617,10 @@ export const QuotaOrb = memo(function QuotaOrb({ snapshot, onDrag, onActivate = 
       : `Claude ${activeLanguage === "en" ? "5h used" : "5h 已用"} ${compactPercent(claudeFiveHourUsed)}${claudeFiveHourUsed === null ? "" : "%"}; ${claudeWeeklyLabel}`;
   const quotaPercent = (value: number | null) => value === null ? "—" : `${compactPercent(value)}%`;
   const groupLabel = (group: string, short: number | null, week: number | null) =>
-    `${group} ${activeLanguage === "en" ? "5h used" : "5h 已用"} ${quotaPercent(short)}; ${activeLanguage === "en" ? "Weekly remaining" : "本周剩余"} ${quotaPercent(week)}`;
+    `${group} ${activeLanguage === "en" ? "5h remaining" : "5h 剩余"} ${quotaPercent(short)}; ${activeLanguage === "en" ? "Weekly remaining" : "本周剩余"} ${quotaPercent(week)}`;
   const geminiCapsuleLabel = [
-    groupLabel("Gemini", geminiUsed, geminiWeeklyRemaining),
-    groupLabel(GEMINI_SHARED_POOL_LABEL, sharedUsed, sharedWeeklyRemaining),
+    groupLabel("Gemini", geminiFiveHourRemaining, geminiWeeklyRemaining),
+    groupLabel(GEMINI_SHARED_POOL_LABEL, sharedFiveHourRemaining, sharedWeeklyRemaining),
   ].join("; ");
   const codexCapsuleCell = available && remaining !== null
     ? <CapsuleQuotaRings remaining={hasFiveHour ? snapshot.weeklyWindow?.remainingPercent ?? 0 : remaining} dailyRatio={capsuleValue} valueKind={plus ? "remaining" : "used"} shortRemaining={hasFiveHour ? shortRemaining : undefined} watchActive={visibleWatch !== null} />
@@ -1629,8 +1630,8 @@ export const QuotaOrb = memo(function QuotaOrb({ snapshot, onDrag, onActivate = 
     : <CapsuleQuotaRings remaining={claudeWeeklyRemaining ?? 0} dailyRatio={claudeRatio} valueKind={claudeShowingWeekly ? "remaining" : "five-hour-used"} variant="claude" />;
   const geminiPairCells = (
     <span className="capsule-ai-pair capsule-gemini-pair">
-      <CapsuleQuotaRings remaining={geminiWeeklyRemaining ?? 0} shortRemaining={geminiFiveHourRemaining ?? undefined} dailyRatio={geminiUsed} valueKind="five-hour-used" variant="gemini-short" />
-      <CapsuleQuotaRings remaining={sharedWeeklyRemaining ?? 0} shortRemaining={sharedFiveHourRemaining ?? undefined} dailyRatio={sharedUsed} valueKind="five-hour-used" variant="gemini-weekly" />
+      <CapsuleQuotaRings remaining={geminiWeeklyRemaining ?? 0} shortRemaining={geminiFiveHourRemaining ?? undefined} dailyRatio={geminiUsed} displayRatio={geminiFiveHourRemaining} valueKind="five-hour-used" variant="gemini-short" />
+      <CapsuleQuotaRings remaining={sharedWeeklyRemaining ?? 0} shortRemaining={sharedFiveHourRemaining ?? undefined} dailyRatio={sharedUsed} displayRatio={sharedFiveHourRemaining} valueKind="five-hour-used" variant="gemini-weekly" />
     </span>
   );
   const capsuleWatch = capsuleMode === "codex" || capsuleMode === "ai" ? visibleWatch : null;

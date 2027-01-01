@@ -345,7 +345,7 @@ describe("Gemini model pools", () => {
     expect(unknown).not.toHaveTextContent("100%");
     expect(unknown.querySelector(".codex-ring-progress")).toBeNull();
     const cells = container.querySelectorAll(".capsule-gemini-pair > .capsule-quota-readout");
-    expect(cells[0]).toHaveTextContent("0%");
+    expect(cells[0]).toHaveTextContent("100%");
     expect(cells[1]).toHaveTextContent("—");
   });
 });
@@ -373,19 +373,35 @@ describe("Gemini floating capsules", () => {
     expect(orb).not.toHaveClass("quota-orb--multi-row");
     const cells = orb.querySelectorAll(".capsule-gemini-pair > .capsule-quota-readout");
     expect(cells).toHaveLength(2);
-    expect(cells[0]).toHaveTextContent("14%");
-    expect(cells[1]).toHaveTextContent("9%");
+    expect(cells[0]).toHaveTextContent("86%");
+    expect(cells[1]).toHaveTextContent("91%");
+  });
+
+  it("reports independent measured remaining values in the compact capsule and accessible label", () => {
+    const { container } = render(<QuotaOrb
+      snapshot={codex} compactLayout="capsule" cockpitMode="gemini"
+      codexEnabled={false} geminiEnabled language="en"
+      geminiFiveHourRemaining={17} geminiWeeklyRemaining={79}
+      sharedFiveHourRemaining={100} sharedWeeklyRemaining={100} onDrag={noop}
+    />);
+    const cells = container.querySelectorAll(".capsule-gemini-pair > .capsule-quota-readout");
+    expect(cells[0]).toHaveTextContent("17%");
+    expect(cells[0]).toHaveClass("capsule-quota-readout--warning");
+    expect(cells[1]).toHaveTextContent("100%");
+    expect(cells[1]).toHaveClass("capsule-quota-readout--normal");
+    expect(screen.getByRole("button")).toHaveAccessibleName(expect.stringContaining("Gemini 5h remaining 17%; Weekly remaining 79%"));
+    expect(screen.getByRole("button")).toHaveAccessibleName(expect.stringContaining("5h remaining 100%; Weekly remaining 100%"));
   });
 
   it.each([
-    [100, "0%", "normal"],
-    [31, "69%", "normal"],
-    [30, "70%", "warning"],
-    [6, "94%", "warning"],
-    [5, "95%", "over"],
-    [0, "100%", "over"],
+    [100, "100%", "normal"],
+    [31, "31%", "normal"],
+    [30, "30%", "warning"],
+    [6, "6%", "warning"],
+    [5, "5%", "over"],
+    [0, "0%", "over"],
     [null, "—", "normal"],
-  ] as const)("shows 5h usage and the correct warning with %s remaining", (remaining, text, tone) => {
+  ] as const)("shows 5h remaining and preserves the original consumption warning with %s remaining", (remaining, text, tone) => {
     const { container } = render(
       <QuotaOrb
         snapshot={codex}
@@ -406,7 +422,7 @@ describe("Gemini floating capsules", () => {
       expect(cell).toHaveTextContent(text);
       expect(cell).toHaveClass(`capsule-quota-readout--${tone}`);
     }
-    expect(screen.getByRole("button")).toHaveAccessibleName(expect.stringContaining(`5h 已用 ${text}; 本周剩余 72%`));
+    expect(screen.getByRole("button")).toHaveAccessibleName(expect.stringContaining(`5h 剩余 ${text}; 本周剩余 72%`));
   });
 
   it.each(["codex", "claude"] as const)("renders %s companion L-capsules across all four corners with an empty fourth quadrant", (companion) => {
@@ -450,8 +466,8 @@ describe("Gemini floating capsules", () => {
 
       // The Gemini pool stays left and the shared pool stays right.
       const geminiReadouts = geminiTile.querySelectorAll(".capsule-quota-readout");
-      expect(geminiReadouts[0]).toHaveTextContent("14%");
-      expect(geminiReadouts[1]).toHaveTextContent("9%");
+      expect(geminiReadouts[0]).toHaveTextContent("86%");
+      expect(geminiReadouts[1]).toHaveTextContent("91%");
       unmount();
     }
   });
@@ -481,8 +497,8 @@ describe("Gemini floating capsules", () => {
     const topCells = orb.querySelectorAll(".capsule-tile--quad-top .capsule-quota-readout");
     const bottomCells = orb.querySelectorAll(".capsule-tile--quad-bottom .capsule-quota-readout");
     expect(topCells).toHaveLength(2);
-    expect(topCells[0]).toHaveTextContent("14%");
-    expect(topCells[1]).toHaveTextContent("9%");
+    expect(topCells[0]).toHaveTextContent("86%");
+    expect(topCells[1]).toHaveTextContent("91%");
     expect(bottomCells).toHaveLength(2);
     expect(bottomCells[1]).toHaveTextContent("38%");
   });

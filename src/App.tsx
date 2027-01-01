@@ -5,7 +5,7 @@ import { useSharedDailyPlan } from "./hooks/useSharedDailyPlan";
 import { useClaudeQuota, useSharedClaudeQuota } from "./hooks/useClaudeUsage";
 import { useGeminiQuota } from "./hooks/useGeminiQuota";
 import { buildClaudeCockpitView, mayUseSharedClaudeQuota } from "./lib/claudeCockpit";
-import { buildGeminiCockpitView, effectiveCockpitMode, enabledProviderFlags, geminiFiveHourUsedPercent, resolveCapsuleLayout } from "./lib/geminiCockpit";
+import { buildGeminiCockpitView, effectiveCockpitMode, enabledProviderFlags, resolveCapsuleLayout } from "./lib/geminiCockpit";
 import { allocateSharedPlan, sharedRecommendation } from "./lib/sharedDailyPlan";
 import { closeControlCenterWindow, loginClaudeCode } from "./lib/bridge";
 import { buildDailyPersonCosts } from "./lib/dailyPersonCosts";
@@ -892,8 +892,8 @@ export default function App() {
     corner: capsuleCorner,
     codexRatio: compactCapsuleRatio,
     claudeRatio: claudeCapsuleRatio,
-    geminiRatio: geminiFiveHourUsedPercent(geminiView.geminiFiveHour.remaining),
-    sharedRatio: geminiFiveHourUsedPercent(geminiView.sharedFiveHour.remaining),
+    geminiRatio: geminiView.geminiFiveHour.remaining,
+    sharedRatio: geminiView.sharedFiveHour.remaining,
     fontScale: preferences.fontScale,
   }) : null, [activeCockpitMode, capsuleCorner, claudeCapsuleRatio, compactCapsuleRatio, compactLayout, geminiView.geminiFiveHour.remaining, geminiView.sharedFiveHour.remaining, preferences.fontScale, providerFlags.claude, providerFlags.codex, providerFlags.gemini]);
   const simulatePets = import.meta.env.DEV && !isTauri()
